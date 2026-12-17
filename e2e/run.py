@@ -172,8 +172,9 @@ def main():
 
     wait("qBittorrent worker", add_worker)
     expires = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
-    # Gardarr's games category; additions must keep its spelling.
-    admin.call("POST", "/v1/categories", {"name": "Games", "release_type": "game", "metadata_source": "tgdb"})
+    # Gardarr seeds its games category; additions must keep that spelling.
+    games = [c["name"] for c in admin.call("GET", "/v1/categories") if c["release_type"] == "game"]
+    check(games == ["Games"], f"Gardarr's games category: {games}")
     token = admin.call("POST", "/v1/api-tokens", {"name": "scout-e2e", "scope": "write", "expires_on": expires})
     ENV["E2E_GARDARR_TOKEN"] = token.get("token") or token.get("value")
     check(ENV["E2E_GARDARR_TOKEN"], f"no token in {list(token)}")
