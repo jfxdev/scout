@@ -221,6 +221,7 @@ type FeedItem struct {
 	ID        string          `json:"id"`
 	Title     string          `json:"title"`
 	URL       string          `json:"url"`
+	Thumbnail string          `json:"thumbnail"`
 	Published *time.Time      `json:"published"`
 	Parsed    *content.Parsed `json:"parsed"`
 	GameID    int64           `json:"game_id"`
@@ -260,6 +261,7 @@ func (s *Service) Items(ctx context.Context, feedID int64, continuation string) 
 	for _, item := range items {
 		view := FeedItem{ID: item.ID, Title: item.Title}
 		view.URL, _ = content.SafeURL(item.URL, "")
+		view.Thumbnail = content.Thumbnail(item.HTML, view.URL)
 		view.Published = fromUnix(unix(item.Published))
 		if out.Feed.ProfileID != 0 {
 			var parsed string

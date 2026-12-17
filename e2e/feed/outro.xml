@@ -1,1 +1,14 @@
-<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Outro feed de teste</title><link>http://feed.test/outro</link><description>x</description><item><title>Nota</title><link>http://feed.test/nota</link><guid>http://feed.test/nota</guid><description>Sem jogo</description></item></channel></rss>
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<title>Outro feed de teste</title><link>http://feed.test/outro</link><description>Dados sintéticos</description>
+<item><title>Nota ilustrada</title><link>http://feed.test/boletim/nota</link><guid>http://feed.test/boletim/nota</guid>
+<description>Uma nota de teste.</description>
+<content:encoded><![CDATA[
+<p><img class="wp-smiley" width="16" height="16" src="/reacao.png"></p>
+<p><img src="/galeria/apresentacao.jpg"></p>
+<p><a href="/imagens/capa.jpg"><img class="alignleft wp-image-42" width="300" height="450" src="../imagens/capa.jpg"></a></p>
+<p><img width="1" height="1" src="/pixel.gif"><img src="/galeria/tela.jpg"></p>
+]]></content:encoded></item>
+<item><title>Nota sem capa</title><link>http://feed.test/boletim/texto</link><guid>http://feed.test/boletim/texto</guid>
+<description><![CDATA[<p>Texto com uma imagem inválida.</p><img src="http://127.0.0.1/imagem.jpg">]]></description></item>
+</channel></rss>

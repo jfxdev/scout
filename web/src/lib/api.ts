@@ -41,6 +41,7 @@ export type FeedItem = {
   id: string
   title: string
   url: string
+  thumbnail: string
   published: string | null
   parsed: Parsed | null
   game_id: number

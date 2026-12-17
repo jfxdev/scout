@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { act, Empty, Failure, Loading, PageHeader } from '@/components/common'
+import { act, Empty, Failure, Loading, PageHeader, Picture } from '@/components/common'
 import { request, type FeedItem, type FeedItems, type SyncResult } from '@/lib/api'
 import { fieldList, formatDate } from '@/lib/format'
 import { useLoad } from '@/lib/use-load'
@@ -58,15 +58,16 @@ export function FeedPage() {
         {data?.items.map((item) => (
           <li key={item.id}>
             <Card>
-              <CardContent className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-medium break-words">{item.title}</h2>
+              <CardContent className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
+                <Picture src={item.thumbnail} alt="" className="row-span-2 aspect-[3/4] w-12 rounded-md sm:row-span-1 sm:w-16" />
+                <div>
+                  <h2 className="font-medium [overflow-wrap:anywhere]">{item.title}</h2>
                   <p className="text-xs text-muted-foreground">
                     {formatDate(item.published)}
                     {item.parsed?.status === 'partial' && ` · falta ${fieldList(item.parsed.missing)}`}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-auto">
                   {!!data.feed.profile_id && <Status item={item} />}
                   {item.url && (
                     <Button asChild variant="ghost" size="sm">

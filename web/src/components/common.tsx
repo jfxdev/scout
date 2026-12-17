@@ -73,7 +73,12 @@ export function Picture({ src, alt, className }: { src: string; alt: string; cla
   const [failed, setFailed] = useState('')
   if (!src || failed === src) {
     return (
-      <div className={cn('flex items-center justify-center bg-muted text-muted-foreground', className)} role="img" aria-label={`${alt} (sem imagem)`}>
+      <div
+        className={cn('flex items-center justify-center bg-muted text-muted-foreground', className)}
+        role={alt ? 'img' : undefined}
+        aria-label={alt ? `${alt} (sem imagem)` : undefined}
+        aria-hidden={!alt}
+      >
         <ImageOff className="size-6" aria-hidden />
       </div>
     )

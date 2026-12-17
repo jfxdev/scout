@@ -215,6 +215,18 @@ def main():
     extra = scout.call("POST", "/api/feeds", {"url": private})["id"]
     check(any(f["id"] == extra and f["url"] == private for f in scout.call("GET", "/api/feeds")["feeds"]), "address changed")
     scout.call("POST", "/api/feeds", {"url": private}, want=(422,))
+
+    step("reading thumbnails from FreshRSS before processing and without a profile")
+
+    def unprofiled_items():
+        result = scout.call("GET", f"/api/feeds/{extra}/items")
+        check(result["feed"]["profile_id"] == 0, "unexpected profile")
+        return result["items"] if len(result["items"]) == 2 else None
+
+    cards = {item["title"]: item for item in wait("unprofiled publications", unprofiled_items)}
+    check(all(item["parsed"] is None and item["publication_id"] == 0 for item in cards.values()), cards)
+    check(cards["Nota ilustrada"]["thumbnail"] == "http://feed.test/imagens/capa.jpg", cards)
+    check(cards["Nota sem capa"]["thumbnail"] == "", cards)
     scout.call("DELETE", f"/api/feeds/{extra}", want=(204,))
 
     def api_requests():
@@ -235,6 +247,7 @@ def main():
     check(titles == ["Lanterna de Vidro", "Maré Alta", "Maré Alta", "Órbita Sete"], titles)
     lanterna = scout.call("GET", f"/api/games/{next(g['id'] for g in games if g['title'] == 'Lanterna de Vidro')}")["game"]
     check(len(lanterna["editions"]) == 2 and not lanterna["incomplete"], lanterna)
+    check(lanterna["cover"] == "https://images.example.invalid/lanterna/capa.png", lanterna)
     check({e["platform"] for e in lanterna["editions"]} == {"Windows", "Linux"}, lanterna)
     check(any(e["magnets"] for e in lanterna["editions"]), "magnet link lost in FreshRSS")
     raw = json.dumps(scout.call("GET", f"/api/feeds/{feed}/items"))
