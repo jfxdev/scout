@@ -1,0 +1,43 @@
+# Scout as one more service of an existing FreshRSS compose stack.
+#
+# Merge the `scout` service into the stack that runs FreshRSS: it reaches
+# FreshRSS by service name on the stack network. Values come from the stack
+# environment (see scout.env.example); no secret belongs in this file.
+#
+# The data directory must be writable by uid/gid 1000 before the first start:
+#   install -d -o 1000 -g 1000 /data/docker/scout
+# Stacks that prepare directories with an init container should add the path
+# there instead (see README, "Instalação na stack do FreshRSS").
+services:
+  scout:
+    image: ${SCOUT_IMAGE:-ghcr.io/jfxdev/scout}:${SCOUT_VERSION:?set an explicit version, such as v0.1.0}
+    container_name: scout
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      SCOUT_PUBLIC_URL: ${SCOUT_PUBLIC_URL:?set the https origin users open}
+      SCOUT_AUTH_MODE: ${SCOUT_AUTH_MODE:-oidc}
+      SCOUT_OIDC_ISSUER_URL: ${SCOUT_OIDC_ISSUER_URL:-}
+      SCOUT_OIDC_CLIENT_ID: ${SCOUT_OIDC_CLIENT_ID:-}
+      SCOUT_OIDC_CLIENT_SECRET: ${SCOUT_OIDC_CLIENT_SECRET:-}
+      SCOUT_OIDC_ALLOWED_SUBJECTS: ${SCOUT_OIDC_ALLOWED_SUBJECTS:-}
+      SCOUT_OIDC_ALLOWED_EMAILS: ${SCOUT_OIDC_ALLOWED_EMAILS:-}
+      SCOUT_OPERATOR_PASSWORD_HASH: ${SCOUT_OPERATOR_PASSWORD_HASH:-}
+      SCOUT_TRUST_PROXY: ${SCOUT_TRUST_PROXY:-false}
+      SCOUT_FRESHRSS_URL: ${SCOUT_FRESHRSS_URL:-http://freshrss}
+      SCOUT_FRESHRSS_USER: ${SCOUT_FRESHRSS_USER:-}
+      SCOUT_FRESHRSS_API_PASSWORD: ${SCOUT_FRESHRSS_API_PASSWORD:-}
+      SCOUT_GARDARR_URL: ${SCOUT_GARDARR_URL:-}
+      SCOUT_GARDARR_TOKEN: ${SCOUT_GARDARR_TOKEN:-}
+      SCOUT_SYNC_INTERVAL: ${SCOUT_SYNC_INTERVAL:-15m}
+    ports:
+      # Publish on the address the reverse proxy uses; loopback by default.
+      - ${SCOUT_BIND_ADDRESS:-127.0.0.1}:${SCOUT_PORT:-43572}:8080
+    volumes:
+      - ${SCOUT_DATA_PATH:-/data/docker/scout}:/data
