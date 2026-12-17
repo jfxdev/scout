@@ -100,8 +100,9 @@ A imagem traz `HEALTHCHECK`; o HTTP expõe `/healthz` (processo vivo) e `/readyz
 jogo, edição, publicação de origem e torrent. Uma ficha pode ter várias edições
 (plataforma, versão e tamanho diferentes) e cada edição, vários torrents.
 
-- Reprocessar uma publicação atualiza os dados sem duplicar e preserva os
-  vínculos.
+- Reprocessar uma publicação atualiza os dados sem duplicar e preserva a
+  edição e os vínculos: fichas já criadas não se juntam nem se separam. Só uma
+  publicação que antes não era reconhecida e passa a ser ganha ficha nessa hora.
 - Título igual não basta para juntar publicações: é preciso também o mesmo
   desenvolvedor ou a mesma capa, sem conflito de desenvolvedor ou ano. Se mais de
   uma ficha servir, só o ano desempata; na dúvida, ficam fichas separadas.
@@ -109,6 +110,23 @@ jogo, edição, publicação de origem e torrent. Uma ficha pode ter várias edi
   plataforma e tamanho. Edições podem ser movidas manualmente.
 - Publicação que o perfil não reconhece não vira ficha sozinha; há a ação
   "Criar ficha".
+- O perfil de jogos também lê o cabeçalho dos sites de repacks
+  (`Genres/Tags`, `Company`/`Companies`, `Repack Size`, `Original Size`), e
+  essas linhas deixam a descrição:
+  - **Desenvolvedor**: todas as empresas, na ordem publicada e sem repetição.
+    Esses sites não separam desenvolvedora de distribuidora nem seguem uma
+    ordem fixa, então nenhuma é escolhida. Para juntar fichas, a lista inteira
+    precisa coincidir.
+  - **Tamanho**: o do download (`Repack Size`); `Original Size` só na falta
+    dele. Variantes como `from 6.6 GB`, `11.2/11.7 GB` ou `43.7 or 53.7 GB` são
+    exibidas como publicadas e comparadas pelo primeiro valor.
+  - **Plataforma**: sem plataforma informada nem padrão no perfil, assume-se
+    Windows (PC), salvo indício de console ou emulador: console no título,
+    emulador de console citado pelo nome ou a palavra "emulador" na mesma linha
+    de um console. Console citado só no texto não conta, porque descrições
+    costumam dizer onde o jogo saiu antes.
+  - **Ano**: só quando a publicação informa um rótulo de ano ou lançamento;
+    não é deduzido.
 - A associação feed–perfil acompanha mudanças de `http`/`https`, `www.` e barra
   final no endereço. Se o FreshRSS passar a informar outro endereço, associe o
   perfil novamente.
