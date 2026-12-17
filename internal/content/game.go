@@ -67,7 +67,7 @@ var (
 
 type document struct {
 	lines  []line
-	images []image
+	images []*html.Node
 	links  []string
 }
 
@@ -75,8 +75,6 @@ type line struct {
 	text    string
 	heading bool
 }
-
-type image struct{ src, class, alt string }
 
 func (g Game) Parse(cfg Config, pub Publication) Parsed {
 	p := Parsed{Genres: []string{}, Images: []string{}, Magnets: []string{}, Missing: []string{}}
@@ -111,11 +109,11 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 
 	cover := ""
 	for _, img := range doc.images {
-		src, ok := SafeURL(img.src, pub.URL)
+		src, ok := SafeURL(first(imageSources(img)...), pub.URL)
 		if !ok || slices.Contains(p.Images, src) || len(p.Images) >= maxImages {
 			continue
 		}
-		hint := fold(img.class + " " + img.alt)
+		hint := fold(attr(img, "class") + " " + attr(img, "alt"))
 		if cover == "" && (strings.Contains(hint, "cover") || strings.Contains(hint, "capa")) {
 			cover = src
 		}
@@ -258,9 +256,7 @@ func read(source string) document {
 			flush()
 			return
 		case atom.Img:
-			// Lazy loaders keep the real address in data-src.
-			src := first(attr(n, "data-original"), attr(n, "data-src"), attr(n, "src"))
-			doc.images = append(doc.images, image{src: src, class: attr(n, "class"), alt: attr(n, "alt")})
+			doc.images = append(doc.images, n)
 			return
 		case atom.A:
 			href := strings.TrimSpace(attr(n, "href"))
