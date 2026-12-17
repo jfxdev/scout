@@ -41,7 +41,7 @@ configuração. O navegador nunca recebe credenciais dessas integrações.
      `SCOUT_OIDC_ALLOWED_SUBJECTS` ou `SCOUT_OIDC_ALLOWED_EMAILS` (só e-mails
      verificados pelo provedor são aceitos).
    - `password`: senha única de operador. Gere o hash com
-     `docker run --rm -i ghcr.io/jfxdev/scout:vX.Y.Z hash-password` (a senha, de
+     `docker run --rm -i ghcr.io/jfxdev/scout:vAAAA.MM.DD hash-password` (a senha, de
      12 a 72 bytes — letras acentuadas contam como dois —, é lida da entrada padrão).
 3. **FreshRSS** com a API habilitada e uma **senha de API** definida para a conta
    (Perfil → Gerenciamento da API). Não é a senha de login.
@@ -162,6 +162,13 @@ docker build -t scout:dev . && python3 e2e/run.py   # ver e2e/README.md
 
 ## Versões
 
-A pipeline publica `ghcr.io/jfxdev/scout:vX.Y.Z` (amd64 e arm64) a cada push na
-`main` que passe pelos testes. `VERSION` define `X.Y`; o patch é calculado pela
-pipeline, que também cria a tag e a release. Não crie tags à mão.
+A pipeline publica `ghcr.io/jfxdev/scout` (amd64 e arm64) a cada push na `main`
+que passe pelos testes. A tag Git, a release e a imagem usam o mesmo
+identificador, a data da publicação em `America/Sao_Paulo`: `vAAAA.MM.DD` na
+primeira do dia, depois `vAAAA.MM.DD.1`, `vAAAA.MM.DD.2` e assim por diante. As
+versões `v0.x.y` já publicadas continuam válidas.
+
+A tag é criada antes da imagem, para reservar o número. Se a publicação falhar no
+meio, execute o job novamente: o mesmo commit reaproveita a tag, mesmo em outro
+dia, e um commit já publicado não gera versão nova. Uma tag sem release indica
+publicação incompleta. Não crie tags à mão.
