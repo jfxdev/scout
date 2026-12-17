@@ -201,6 +201,7 @@ def main():
     step("subscribing, categorizing and linking the feed to SpoonGirl")
     profile = next(p for p in scout.call("GET", "/api/profiles") if p["slug"] == "spoongirl")
     check(profile["config"].get("torrent_category") == "Games", profile)
+    check(profile["config"].get("torrent_sources") == ["publication"], f"SpoonGirl offers only the publication's links: {profile}")
     feed = scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml", "category": "Jogos", "profile_id": profile["id"]})["id"]
     scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml"}, want=(422,))
     # FreshRSS rewrites some characters. The read-after-write check must not take
@@ -276,21 +277,35 @@ def main():
         body, kind = multipart(fields, file)
         return scout.call("POST", f"/api/editions/{edition}/torrents", body, content_type=kind)
 
-    step("adding a magnet, then repeating the request")
-    info_hash = hashlib.sha1(b"scout-e2e-magnet").hexdigest()
-    request = {"request_id": uuid.uuid4().hex, "worker_id": worker, "category": "games",
-               "magnet_uri": f"magnet:?xt=urn:btih:{info_hash}&dn=Lanterna.de.Vidro.teste"}
+    step("refusing sources the profile does not allow")
+    pasted = f"magnet:?xt=urn:btih:{hashlib.sha1(b'scout-e2e-colado').hexdigest()}&dn=Colado.teste"
+    info = {b"length": 16384, b"name": b"lanterna-linux-teste", b"piece length": 16384, b"pieces": os.urandom(20)}
+    data, file_hash = bencode({b"info": info}), hashlib.sha1(bencode(info)).hexdigest()
+    for edition, fields, file in ((windows["id"], {"magnet_uri": pasted}, None),
+                                  (linux["id"], {"magnet_uri": windows["magnets"][0]}, None),
+                                  (linux["id"], {}, ("teste.torrent", data))):
+        body, kind = multipart(dict(fields, request_id=uuid.uuid4().hex, worker_id=worker), file)
+        scout.call("POST", f"/api/editions/{edition}/torrents", body, content_type=kind, want=(400,))
+    check(scout.call("GET", "/api/torrents")["torrents"] == [], "a refused source reached the worker")
+
+    step("adding the publication's magnet, then repeating the request")
+    magnet = windows["magnets"][0]
+    info_hash = re.search(r"btih:([0-9a-f]{40})", magnet, re.I).group(1).lower()
+    request = {"request_id": uuid.uuid4().hex, "worker_id": worker, "category": "games", "magnet_uri": magnet}
     attempt = add(windows["id"], request)
     check(attempt["status"] == "confirmed", attempt)
     check(add(windows["id"], request)["status"] == "confirmed", "repeat")
     other = add(windows["id"], dict(request, request_id=uuid.uuid4().hex))
     check(other["already_present"], other)
 
-    step("adding a .torrent file to the other edition")
-    info = {b"length": 16384, b"name": b"lanterna-linux-teste", b"piece length": 16384, b"pieces": os.urandom(20)}
-    data, file_hash = bencode({b"info": info}), hashlib.sha1(bencode(info)).hexdigest()
+    step("allowing personal .torrent files and adding one to the other edition")
+    allowed = dict(profile["config"], torrent_sources=["publication", "file"])
+    profile = scout.call("PATCH", f"/api/profiles/{profile['id']}", {"name": profile["name"], "config": allowed})
+    check(profile["config"]["torrent_sources"] == ["publication", "file"], profile)
     attempt = add(linux["id"], {"request_id": uuid.uuid4().hex, "worker_id": worker}, ("teste.torrent", data))
     check(attempt["status"] == "confirmed", attempt)
+    profile = scout.call("PATCH", f"/api/profiles/{profile['id']}",
+                         {"name": profile["name"], "config": dict(profile["config"], torrent_sources=["publication"])})
 
     def observed():
         value = scout.call("GET", "/api/torrents")

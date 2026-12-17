@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jfxdev/scout/internal/content"
 	"github.com/jfxdev/scout/internal/gardarr"
 	"github.com/jfxdev/scout/internal/torrentid"
 )
@@ -338,6 +341,9 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	if err != nil {
 		return a, ValidationError(err.Error())
 	}
+	if err := s.checkSource(ctx, r.EditionID, r.Magnet); err != nil {
+		return a, err
+	}
 
 	// A request must reach a definite record even if the browser gives up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
@@ -414,6 +420,48 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 		}
 	}
 	return a, s.finish(ctx, &a, AttemptUnknown, uncertain)
+}
+
+// checkSource refuses a torrent from a source the profile of the edition does
+// not allow. A magnet counts as coming from the publication only when one of
+// the publications of the edition carries it, exactly as stored; an empty
+// magnet means an uploaded file.
+func (s *Service) checkSource(ctx context.Context, editionID int64, magnet string) error {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT p.config FROM editions e JOIN games g ON g.id = e.game_id
+		JOIN profiles p ON p.id = g.profile_id WHERE e.id = ?`, editionID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var config content.Config
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return fmt.Errorf("profile configuration: %w", err)
+	}
+	if magnet == "" {
+		if !config.Allows(content.SourceFile) {
+			return ValidationError("este perfil não aceita arquivo .torrent pessoal")
+		}
+		return nil
+	}
+	if !config.Allows(content.SourcePublication) {
+		return ValidationError("este perfil não aceita links da publicação")
+	}
+	parsed, err := query(ctx, s.DB, func(r *sql.Rows) (string, error) {
+		var v string
+		return v, r.Scan(&v)
+	}, "SELECT parsed FROM publications WHERE edition_id = ?", editionID)
+	if err != nil {
+		return err
+	}
+	for _, p := range parsed {
+		if slices.Contains(unmarshalParsed(p).Magnets, magnet) {
+			return nil
+		}
+	}
+	return ValidationError("o link magnet não está nas publicações desta edição")
 }
 
 // Reconcile checks an uncertain addition again. It never sends anything.

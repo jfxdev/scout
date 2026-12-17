@@ -1,6 +1,8 @@
 import { Pencil, Plus } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { Checkbox } from '@/components/ui/checkbox'
+import { allSources, sourceLabel, type TorrentSource } from '@/lib/sources'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -30,6 +32,7 @@ function ProfileDialog({
   const [kind, setKind] = useState(current?.kind ?? interpreters[0]?.kind ?? '')
   const [platform, setPlatform] = useState(current?.config.default_platform ?? '')
   const [category, setCategory] = useState(current?.config.torrent_category ?? '')
+  const [sources, setSources] = useState<TorrentSource[]>(current?.config.torrent_sources ?? allSources)
   const [tags, setTags] = useState(current?.config.torrent_tags?.join(', ') ?? '')
   const [aliases, setAliases] = useState<Record<string, string>>(
     Object.fromEntries(Object.entries(current?.config.label_aliases ?? {}).map(([field, names]) => [field, names.join(', ')])),
@@ -49,7 +52,7 @@ function ProfileDialog({
     const body = {
       name,
       kind,
-      config: { default_platform: platform.trim(), torrent_category: category.trim(), torrent_tags: splitList(tags), label_aliases: labels },
+      config: { ...current?.config, torrent_sources: sources, default_platform: platform.trim(), torrent_category: category.trim(), torrent_tags: splitList(tags), label_aliases: labels },
     }
     if (saving.current) return
     saving.current = true
@@ -97,6 +100,16 @@ function ProfileDialog({
           >
             <Input id="profile-category" value={category} onChange={(e) => setCategory(e.target.value)} />
           </Field>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Origens de torrent</legend>
+            {allSources.map((source) => (
+              <label key={source} className="flex items-center gap-2 text-sm">
+                <Checkbox checked={sources.includes(source)} onCheckedChange={(checked) => setSources((old) => checked ? [...old, source] : old.filter((item) => item !== source))} />
+                {sourceLabel[source]}
+              </label>
+            ))}
+            {sources.length === 0 && <p className="text-sm text-destructive">Escolha ao menos uma origem.</p>}
+          </fieldset>
           <Field label="Etiquetas sugeridas" htmlFor="profile-tags" hint="Separadas por vírgula.">
             <Input id="profile-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
@@ -112,7 +125,7 @@ function ProfileDialog({
             </div>
           </details>
           <DialogFooter>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || sources.length === 0}>
               {busy ? 'Salvando…' : 'Salvar'}
             </Button>
           </DialogFooter>

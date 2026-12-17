@@ -18,6 +18,7 @@ export type ProfileConfig = {
   torrent_category?: string
   torrent_tags?: string[]
   label_aliases?: Record<string, string[]>
+  torrent_sources?: ('publication' | 'file')[]
 }
 export type Profile = {
   id: number
@@ -45,6 +46,10 @@ export type FeedItem = {
   published: string | null
   parsed: Parsed | null
   game_id: number
+  // The edition of the publication, and what the add shortcut needs to know about its page.
+  edition_id: number
+  editions: number
+  magnet_editions: number
   publication_id: number
 }
 export type FeedItems = { feed: Feed; items: FeedItem[]; continuation: string }
@@ -57,6 +62,8 @@ export type GameSummary = {
   genres: string[]
   platforms: string[]
   editions: number
+  // Editions whose publications carry a magnet.
+  magnet_editions: number
   torrents: number
   incomplete: boolean
   updated_at: string | null

@@ -6,6 +6,7 @@ package content
 import (
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -18,7 +19,32 @@ type Config struct {
 	TorrentTags     []string `json:"torrent_tags,omitempty"`
 	// LabelAliases adds field names used by a source, per field.
 	LabelAliases map[string][]string `json:"label_aliases,omitempty"`
+	// TorrentSources lists where a torrent may come from when adding one. A
+	// configuration saved before the setting existed allows every source.
+	TorrentSources []string `json:"torrent_sources,omitempty"`
 }
+
+// Sources of a torrent added by the operator.
+const (
+	// SourcePublication is a magnet found in the publications of the edition.
+	SourcePublication = "publication"
+	// SourceFile is a .torrent file uploaded by the operator.
+	SourceFile = "file"
+)
+
+// TorrentSources lists every source, in the order they are shown.
+func TorrentSources() []string { return []string{SourcePublication, SourceFile} }
+
+// Sources returns the torrent sources the profile allows.
+func (c Config) Sources() []string {
+	if c.TorrentSources == nil {
+		return TorrentSources()
+	}
+	return c.TorrentSources
+}
+
+// Allows tells whether a torrent may come from source.
+func (c Config) Allows(source string) bool { return slices.Contains(c.Sources(), source) }
 
 type Publication struct {
 	Title string

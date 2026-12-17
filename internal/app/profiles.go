@@ -35,6 +35,8 @@ func scanProfile(r interface{ Scan(...any) error }) (Profile, error) {
 		return p, err
 	}
 	_ = json.Unmarshal([]byte(config), &p.Config)
+	// Clients always see which sources apply, even for an older configuration.
+	p.Config.TorrentSources = p.Config.Sources()
 	return p, nil
 }
 
@@ -89,6 +91,23 @@ func (s *Service) SaveProfile(ctx context.Context, id int64, name, kind string, 
 			return Profile{}, ValidationError("etiqueta inválida")
 		}
 	}
+	// Without the setting every source stays allowed, as before it existed.
+	if config.TorrentSources == nil {
+		config.TorrentSources = content.TorrentSources()
+	}
+	var sources []string
+	for _, source := range content.TorrentSources() {
+		if slices.Contains(config.TorrentSources, source) {
+			sources = append(sources, source)
+		}
+	}
+	if len(sources) == 0 {
+		return Profile{}, ValidationError("escolha ao menos uma origem de torrent")
+	}
+	if len(sources) != len(config.TorrentSources) {
+		return Profile{}, ValidationError("origem de torrent inválida")
+	}
+	config.TorrentSources = sources
 	raw, err := json.Marshal(config)
 	if err != nil {
 		return Profile{}, err

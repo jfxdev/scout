@@ -1,5 +1,5 @@
 import { ArrowRightLeft, ExternalLink, Link2, Plus, Unlink } from 'lucide-react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -9,18 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Textarea } from '@/components/ui/textarea'
 import { act, Confirm, Failure, Field, Loading, Picture } from '@/components/common'
+import { AddTorrentDialog } from '@/components/add-torrent'
 import { TorrentCard } from '@/components/torrent-row'
 import { request, type Attempt, type Edition, type Game, type GameSummary, type Link, type Overview, type Profile, type Torrent } from '@/lib/api'
-import { fieldList, formatDate, stateLabel } from '@/lib/format'
+import { editionName, fieldList, formatDate, stateLabel } from '@/lib/format'
+import { editionBlocked, profileSources } from '@/lib/sources'
 import { profileHref } from '@/lib/home'
 import { useLoad } from '@/lib/use-load'
-
-const editionName = (edition: Edition) =>
-  [edition.platform || 'Plataforma não informada', edition.version ? `versão ${edition.version}` : 'versão não informada', edition.size]
-    .filter(Boolean)
-    .join(' · ')
 
 // PickTorrent links an existing torrent, or reassigns a link to another one.
 function PickTorrent({
@@ -83,108 +79,6 @@ function PickTorrent({
           ))}
         </ul>
         {overview.available && matches.length === 0 && <p className="text-sm text-muted-foreground">Nenhum torrent encontrado.</p>}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
-
-function AddTorrent({
-  edition,
-  overview,
-  profile,
-  onClose,
-  onDone,
-}: {
-  edition: Edition
-  overview: Overview
-  profile?: Profile
-  onClose: () => void
-  onDone: () => Promise<unknown>
-}) {
-  const workers = overview.workers.filter((w) => w.status === 'ACTIVE' && !overview.unavailable_workers.includes(w.id))
-  const [worker, setWorker] = useState('')
-  const [magnet, setMagnet] = useState('')
-  const [file, setFile] = useState<File>()
-  const [category, setCategory] = useState(profile?.config.torrent_category ?? '')
-  const [busy, setBusy] = useState(false)
-  // One id per intent: repeating the same submission never adds twice.
-  const [requestId, setRequestId] = useState(newRequestId)
-  const change = (apply: () => void) => {
-    apply()
-    setRequestId(newRequestId())
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!magnet === !file) {
-      toast.error('Informe um link magnet ou um arquivo .torrent, não os dois.')
-      return
-    }
-    const form = new FormData()
-    form.set('request_id', requestId)
-    form.set('worker_id', worker)
-    form.set('category', category)
-    form.set('tags', profile?.config.torrent_tags?.join(',') ?? '')
-    if (file) form.set('torrent', file)
-    else form.set('magnet_uri', magnet.trim())
-    setBusy(true)
-    const ok = await act(async () => {
-      const attempt = await request<Attempt>('POST', `/api/editions/${edition.id}/torrents`, form)
-      if (attempt.status === 'failed') {
-        // A refused request is final: the next submission is a new one.
-        setRequestId(newRequestId())
-        throw new Error(attempt.message || 'O Gardarr recusou a adição.')
-      }
-      if (attempt.status === 'confirmed') {
-        toast.success(attempt.already_present ? 'O torrent já estava no worker e foi vinculado.' : 'Torrent adicionado e vinculado.')
-      } else {
-        toast.warning(attempt.message || 'Resultado não confirmado.')
-      }
-    })
-    await onDone()
-    setBusy(false)
-    if (ok) onClose()
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Adicionar torrent</DialogTitle>
-          <DialogDescription>{editionName(edition)}. O download começa no worker escolhido.</DialogDescription>
-        </DialogHeader>
-        {!overview.available && <Failure title="Gardarr indisponível" message={overview.error} />}
-        <form className="grid gap-4" onSubmit={submit}>
-          <Field label="Worker" htmlFor="add-worker">
-            <NativeSelect id="add-worker" className="w-full" required value={worker} onChange={(e) => change(() => setWorker(e.target.value))}>
-              <NativeSelectOption value="">Escolha um worker</NativeSelectOption>
-              {workers.map((w) => (
-                <NativeSelectOption key={w.id} value={w.id}>{w.name}</NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="Link magnet" htmlFor="add-magnet">
-            <Textarea id="add-magnet" rows={3} className="break-all" value={magnet} onChange={(e) => change(() => setMagnet(e.target.value))} />
-          </Field>
-          {edition.magnets.map((found, index) => (
-            <Button key={found} type="button" variant="outline" size="sm" onClick={() => change(() => setMagnet(found))}>
-              Usar magnet da publicação{edition.magnets.length > 1 ? ` ${index + 1}` : ''}
-            </Button>
-          ))}
-          <Field label="Ou arquivo .torrent" htmlFor="add-file">
-            <Input id="add-file" type="file" accept=".torrent" onChange={(e) => change(() => setFile(e.target.files?.[0]))} />
-          </Field>
-          <Field label="Categoria no Gardarr" htmlFor="add-category" hint="Opcional. A grafia já usada no worker ou no Gardarr é mantida.">
-            <Input id="add-category" value={category} onChange={(e) => change(() => setCategory(e.target.value))} />
-          </Field>
-          <DialogFooter>
-            <Button type="submit" disabled={busy || !overview.available}>
-              {busy ? 'Enviando…' : 'Adicionar ao worker'}
-            </Button>
-          </DialogFooter>
-        </form>
       </DialogContent>
     </Dialog>
   )
@@ -329,6 +223,8 @@ function GameView({ id }: { id: string }) {
         {overview.error && <Failure title="Não foi possível ler os torrents" message={overview.error} retry={overview.reload} />}
         {profiles.error && <Failure title="Não foi possível ler o perfil" message={profiles.error} retry={profiles.reload} />}
       </div>
+      <div className="mt-3 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)] lg:items-start">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
       <div className="mt-3 grid gap-6 md:grid-cols-[16rem_1fr]">
         <Picture src={game.cover} alt={`Capa de ${game.title}`} className="mx-auto aspect-[3/4] w-48 rounded-xl border md:w-full" />
         <div className="min-w-0">
@@ -343,23 +239,11 @@ function GameView({ id }: { id: string }) {
             {game.genres.length === 0 && <Badge variant="outline">Gênero não informado</Badge>}
             {game.incomplete && <Badge variant="outline">Dados incompletos</Badge>}
           </div>
-          <p className="mt-4 max-w-prose leading-relaxed break-words whitespace-pre-line">
-            {game.description || 'Sem descrição disponível nas publicações.'}
-          </p>
         </div>
       </div>
-
-      {game.images.length > 0 && (
-        <ul className="mt-6 flex snap-x gap-3 overflow-x-auto pb-2" aria-label="Imagens">
-          {game.images.map((image, index) => (
-            <li key={image} className="shrink-0 snap-start">
-              <Picture src={image} alt={`Imagem ${index + 1} de ${game.title}`} className="h-36 w-64 rounded-lg border" />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <h2 className="mt-8 mb-3 text-xl font-semibold">Edições ({game.editions.length})</h2>
+        </div>
+        <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-20" aria-label="Edições">
+      <h2 className="mb-3 text-xl font-semibold">Edições ({game.editions.length})</h2>
       <div className="grid gap-4">
         {game.editions.map((edition) => (
           <Card key={edition.id}>
@@ -431,7 +315,7 @@ function GameView({ id }: { id: string }) {
                   <Link2 aria-hidden />
                   Vincular existente
                 </Button>
-                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data || !profiles.data}>
+                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data || !profile || !!editionBlocked(profileSources(profile), edition.magnets.length)} title={profile ? editionBlocked(profileSources(profile), edition.magnets.length) : "Lendo perfil"}>
                   <Plus aria-hidden />
                   Adicionar torrent
                 </Button>
@@ -442,6 +326,25 @@ function GameView({ id }: { id: string }) {
             </CardContent>
           </Card>
         ))}
+      </div>
+
+        </aside>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+          <p className="max-w-prose leading-relaxed break-words whitespace-pre-line">
+            {game.description || 'Sem descrição disponível nas publicações.'}
+          </p>
+
+      {game.images.length > 0 && (
+        <ul className="mt-6 flex snap-x gap-3 overflow-x-auto pb-2" aria-label="Imagens">
+          {game.images.map((image, index) => (
+            <li key={image} className="shrink-0 snap-start">
+              <Picture src={image} alt={`Imagem ${index + 1} de ${game.title}`} className="h-36 w-64 rounded-lg border" />
+            </li>
+          ))}
+        </ul>
+      )}
+
+        </div>
       </div>
 
       {overview.data && open?.kind === 'link' && (
@@ -476,7 +379,7 @@ function GameView({ id }: { id: string }) {
         />
       )}
       {overview.data && open?.kind === 'add' && (
-        <AddTorrent edition={open.edition} overview={overview.data} profile={profile} onClose={close} onDone={refresh} />
+        <AddTorrentDialog game={game} edition={open.edition} overview={overview.data} profile={profile} onClose={close} onDone={refresh} />
       )}
       {open?.kind === 'move' && (
         <MoveEdition

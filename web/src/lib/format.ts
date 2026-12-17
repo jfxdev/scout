@@ -1,4 +1,4 @@
-import type { LinkStatus } from './api'
+import type { Edition, LinkStatus } from './api'
 
 export function formatBytes(bytes: number) {
   if (!bytes) return '0 B'
@@ -64,3 +64,8 @@ const fields: Record<string, string> = {
 
 export const fieldLabel = (field: string) => fields[field] ?? field
 export const fieldList = (names: string[]) => names.map(fieldLabel).join(', ')
+
+export const editionName = (edition: Edition) =>
+  [edition.platform || 'Plataforma não informada', edition.version ? `versão ${edition.version}` : 'versão não informada', edition.size]
+    .filter(Boolean)
+    .join(' · ')

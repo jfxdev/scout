@@ -3,6 +3,8 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -347,12 +349,114 @@ func TestPagesEditionsAndReprocessing(t *testing.T) {
 }
 
 const hashA = "1111111111111111111111111111111111111111"
-const magnetA = "magnet:?xt=urn:btih:" + hashA + "&dn=teste"
+
+// magnetA is the magnet of the Windows edition of Lanterna de Vidro in the
+// synthetic feed.
+const magnetA = "magnet:?xt=urn:btih:" + hashA + "&dn=Lanterna.de.Vidro.1.2.0"
+
+// editions returns the Windows edition, whose publication has a magnet, and
+// the Linux one, whose publication has none.
+func editions(t *testing.T, lanterna app.Game) (windows, linux app.Edition) {
+	t.Helper()
+	for _, e := range lanterna.Editions {
+		switch e.Platform {
+		case "Windows":
+			windows = e
+		case "Linux":
+			linux = e
+		}
+	}
+	if !slices.Equal(windows.Magnets, []string{magnetA}) || len(linux.Magnets) != 0 {
+		t.Fatalf("editions %+v", lanterna.Editions)
+	}
+	return windows, linux
+}
+
+// torrentFile builds a synthetic .torrent and its info-hash.
+func torrentFile(name string) ([]byte, string) {
+	info := fmt.Sprintf("d6:lengthi1e4:name%d:%s12:piece lengthi16384e6:pieces20:%se", len(name), name, strings.Repeat("a", 20))
+	sum := sha1.Sum([]byte(info))
+	return []byte("d4:info" + info + "e"), hex.EncodeToString(sum[:])
+}
+
+// allowSources sets the torrent sources of SpoonGirl, keeping its category.
+func (e *env) allowSources(sources ...string) {
+	e.t.Helper()
+	config := map[string]any{"torrent_category": "Games", "torrent_sources": sources}
+	e.call(200, "PATCH", "/api/profiles/1", map[string]any{"name": "SpoonGirl", "config": config}, nil)
+}
+
+func TestTorrentSources(t *testing.T) {
+	e := setup(t)
+	feed, lanterna := e.seed()
+	windows, linux := editions(t, lanterna)
+
+	var profiles []app.Profile
+	e.call(200, "GET", "/api/profiles", nil, &profiles)
+	if got := profiles[0].Config; !slices.Equal(got.TorrentSources, []string{"publication"}) || got.TorrentCategory != "Games" {
+		t.Fatalf("SpoonGirl must only offer the publication's links: %+v", got)
+	}
+	// A profile saved without the setting allows both; none or an unknown one is refused.
+	var other app.Profile
+	e.call(200, "POST", "/api/profiles", map[string]any{"name": "Outro", "kind": "game"}, &other)
+	if !slices.Equal(other.Config.TorrentSources, []string{"publication", "file"}) {
+		t.Fatalf("%+v", other.Config)
+	}
+	for _, sources := range [][]string{{}, {"colado"}, {"file", "file"}} {
+		e.call(400, "PATCH", "/api/profiles/"+id(other.ID), map[string]any{"name": "Outro", "config": map[string]any{"torrent_sources": sources}}, nil)
+	}
+	e.call(200, "PATCH", "/api/profiles/"+id(other.ID), map[string]any{"name": "Outro", "config": map[string]any{"torrent_sources": []string{"file", "publication"}}}, &other)
+	if !slices.Equal(other.Config.TorrentSources, []string{"publication", "file"}) {
+		t.Fatalf("%+v", other.Config)
+	}
+
+	// The shortcuts know, without opening the page, whether anything can be offered.
+	for _, g := range e.games(1) {
+		if g.ID == lanterna.ID && (g.Editions != 2 || g.MagnetEditions != 1) {
+			t.Fatalf("%+v", g)
+		}
+	}
+	var items app.FeedItems
+	e.call(200, "GET", "/api/feeds/"+id(feed)+"/items", nil, &items)
+	for _, item := range items.Items {
+		if item.Title == "Lanterna de Vidro [Linux] v1.3.0" && (item.EditionID != linux.ID || item.Editions != 2 || item.MagnetEditions != 1) {
+			t.Fatalf("%+v", item)
+		}
+	}
+
+	file, fileHash := torrentFile("pessoal")
+	pasted := "magnet:?xt=urn:btih:" + strings.Repeat("3", 40)
+	add := func(want int, edition int64, request, magnet string, file []byte) {
+		t.Helper()
+		e.add(want, edition, map[string]string{"request_id": request, "worker_id": workerA, "magnet_uri": magnet}, "teste.torrent", file)
+	}
+	// Publication only: a pasted magnet, one from another edition and a file are refused.
+	add(400, windows.ID, "origem-1", pasted, nil)
+	add(400, windows.ID, "origem-2", magnetA+"&tr=http://tracker.example.invalid/announce", nil)
+	add(400, linux.ID, "origem-3", magnetA, nil)
+	add(400, windows.ID, "origem-4", "", file)
+	if e.gardarr.additions != 0 {
+		t.Fatal("a refused source reached Gardarr")
+	}
+	add(200, windows.ID, "origem-5", magnetA, nil)
+
+	// File only: the publication's magnet is refused, a file is accepted.
+	e.allowSources("file")
+	add(400, windows.ID, "origem-6", magnetA, nil)
+	add(200, linux.ID, "origem-7", "", file)
+	// Both: still only the publication's magnets, never a pasted one.
+	e.allowSources("publication", "file")
+	add(400, windows.ID, "origem-8", pasted, nil)
+	if e.gardarr.additions != 2 || len(e.overview().Torrents) != 2 || e.overview().Torrents[1].Hash != fileHash {
+		t.Fatalf("additions %d: %+v", e.gardarr.additions, e.overview().Torrents)
+	}
+}
 
 func TestAddTorrent(t *testing.T) {
 	e := setup(t)
 	_, lanterna := e.seed()
-	edition := lanterna.Editions[0].ID
+	windows, linux := editions(t, lanterna)
+	edition := windows.ID
 	fields := map[string]string{"request_id": "solicitacao-1", "worker_id": workerA, "magnet_uri": magnetA, "category": "jogos"}
 
 	first := e.add(200, edition, fields, "", nil)
@@ -365,19 +469,20 @@ func TestAddTorrent(t *testing.T) {
 	if a := e.add(200, edition, fields, "", nil); !a.AlreadyPresent || e.gardarr.additions != 1 {
 		t.Fatalf("%+v", a)
 	}
-	if links := e.game(lanterna.ID).Editions[0].Links; len(links) != 1 || links[0].Hash != hashA {
-		t.Fatalf("%+v", links)
+	if after, _ := editions(t, e.game(lanterna.ID)); len(after.Links) != 1 || after.Links[0].Hash != hashA {
+		t.Fatalf("%+v", after.Links)
 	}
 	// Reusing a request id for something else is refused.
 	fields["worker_id"] = workerB
 	e.add(409, edition, fields, "", nil)
 
+	e.allowSources("publication", "file")
 	e.add(400, edition, map[string]string{"request_id": "solicitacao-3", "worker_id": workerA, "magnet_uri": "magnet:?dn=semhash"}, "", nil)
 	e.add(400, edition, map[string]string{"request_id": "solicitacao-4", "worker_id": workerA}, "x.torrent", []byte("nada"))
 	e.add(404, 9999, map[string]string{"request_id": "solicitacao-5", "worker_id": workerA, "magnet_uri": magnetA}, "", nil)
 
-	file := []byte("d4:infod6:lengthi1e4:name5:teste12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee")
-	if a := e.add(200, edition, map[string]string{"request_id": "solicitacao-6", "worker_id": workerB}, "teste.torrent", file); a.Status != app.AttemptConfirmed {
+	file, _ := torrentFile("teste")
+	if a := e.add(200, linux.ID, map[string]string{"request_id": "solicitacao-6", "worker_id": workerB}, "teste.torrent", file); a.Status != app.AttemptConfirmed {
 		t.Fatalf("%+v", a)
 	}
 }
@@ -385,7 +490,9 @@ func TestAddTorrent(t *testing.T) {
 func TestAddTorrentUncertain(t *testing.T) {
 	e := setup(t)
 	_, lanterna := e.seed()
-	edition := lanterna.Editions[0].ID
+	windows, _ := editions(t, lanterna)
+	edition := windows.ID
+	e.allowSources("publication", "file")
 
 	// The answer is lost but the torrent was added: it is found, not repeated.
 	e.gardarr.loseResponse = true
@@ -396,21 +503,21 @@ func TestAddTorrentUncertain(t *testing.T) {
 
 	// Nothing was added and nothing can be told: the attempt stays unknown.
 	e.gardarr.loseResponse, e.gardarr.dropAdd = false, true
-	other := strings.ReplaceAll(magnetA, hashA, strings.Repeat("2", 40))
-	fields := map[string]string{"request_id": "solicitacao-2", "worker_id": workerA, "magnet_uri": other}
-	if a = e.add(200, edition, fields, "", nil); a.Status != app.AttemptUnknown {
+	file, fileHash := torrentFile("incerto")
+	fields := map[string]string{"request_id": "solicitacao-2", "worker_id": workerA}
+	if a = e.add(200, edition, fields, "incerto.torrent", file); a.Status != app.AttemptUnknown {
 		t.Fatalf("%+v", a)
 	}
 	// Repeating the same request only checks; it does not send again.
 	e.gardarr.dropAdd = false
 	sent := e.gardarr.additions
-	if a = e.add(200, edition, fields, "", nil); a.Status != app.AttemptUnknown || e.gardarr.additions != sent {
+	if a = e.add(200, edition, fields, "incerto.torrent", file); a.Status != app.AttemptUnknown || e.gardarr.additions != sent {
 		t.Fatalf("%+v", a)
 	}
 	// It shows up later and the check links it.
-	e.gardarr.add(workerA, strings.Repeat("2", 40))
+	e.gardarr.add(workerA, fileHash)
 	e.call(200, "POST", "/api/attempts/solicitacao-2/check", nil, &a)
-	if a.Status != app.AttemptConfirmed || len(e.game(lanterna.ID).Editions[0].Links) != 2 {
+	if after, _ := editions(t, e.game(lanterna.ID)); a.Status != app.AttemptConfirmed || len(after.Links) != 2 {
 		t.Fatalf("%+v", a)
 	}
 
@@ -498,14 +605,14 @@ func TestAddTorrentKeepsCategorySpelling(t *testing.T) {
 	e.gardarr.categories = []string{"Games", "Filmes"}
 	e.gardarr.addIn(workerA, strings.Repeat("a", 40), "games")
 	e.gardarr.addIn(workerA, strings.Repeat("b", 40), "Filmes")
+	e.allowSources("file")
 	n := 0
 	send := func(worker, category string) string {
 		t.Helper()
 		n++
-		hash := fmt.Sprintf("%040x", 0xc0+n)
-		fields := map[string]string{"request_id": fmt.Sprintf("categoria-%d", n), "worker_id": worker, "category": category,
-			"magnet_uri": "magnet:?xt=urn:btih:" + hash}
-		if a := e.add(200, edition, fields, "", nil); a.Status != app.AttemptConfirmed {
+		file, _ := torrentFile(fmt.Sprintf("categoria-%d", n))
+		fields := map[string]string{"request_id": fmt.Sprintf("categoria-%d", n), "worker_id": worker, "category": category}
+		if a := e.add(200, edition, fields, "teste.torrent", file); a.Status != app.AttemptConfirmed {
 			t.Fatalf("%+v", a)
 		}
 		return e.gardarr.lastCategory
@@ -532,10 +639,11 @@ func TestAddTorrentKeepsCategorySpelling(t *testing.T) {
 		t.Errorf("registry down, unknown category: sent %q", got)
 	}
 
-	// A .torrent file follows the same rule.
-	file := []byte("d4:infod6:lengthi1e4:name5:teste12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee")
-	fields := map[string]string{"request_id": "categoria-arquivo", "worker_id": workerA, "category": "Games"}
-	if a := e.add(200, edition, fields, "teste.torrent", file); a.Status != app.AttemptConfirmed || e.gardarr.lastCategory != "games" {
+	// A magnet from the publication follows the same rule.
+	e.allowSources("publication")
+	windows, _ := editions(t, lanterna)
+	fields := map[string]string{"request_id": "categoria-magnet", "worker_id": workerA, "category": "Games", "magnet_uri": magnetA}
+	if a := e.add(200, windows.ID, fields, "", nil); a.Status != app.AttemptConfirmed || e.gardarr.lastCategory != "games" {
 		t.Fatalf("%+v sent %q", a, e.gardarr.lastCategory)
 	}
 	// Existing torrents keep their categories.

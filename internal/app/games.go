@@ -52,15 +52,17 @@ type Game struct {
 
 // GameSummary is one card of a profile page.
 type GameSummary struct {
-	ID         int64      `json:"id"`
-	Title      string     `json:"title"`
-	Cover      string     `json:"cover"`
-	Genres     []string   `json:"genres"`
-	Platforms  []string   `json:"platforms"`
-	Editions   int        `json:"editions"`
-	Torrents   int        `json:"torrents"`
-	Incomplete bool       `json:"incomplete"`
-	UpdatedAt  *time.Time `json:"updated_at"`
+	ID        int64    `json:"id"`
+	Title     string   `json:"title"`
+	Cover     string   `json:"cover"`
+	Genres    []string `json:"genres"`
+	Platforms []string `json:"platforms"`
+	Editions  int      `json:"editions"`
+	// MagnetEditions counts the editions whose publications carry a magnet.
+	MagnetEditions int        `json:"magnet_editions"`
+	Torrents       int        `json:"torrents"`
+	Incomplete     bool       `json:"incomplete"`
+	UpdatedAt      *time.Time `json:"updated_at"`
 }
 
 type pageRow struct {
@@ -163,6 +165,18 @@ func pages(ctx context.Context, db querier, where string, args ...any) ([]*Game,
 	return games, nil
 }
 
+// magnetEditions counts the editions that offer a magnet from a publication,
+// which the shortcut to add a torrent needs without opening the page.
+func (g *Game) magnetEditions() int {
+	n := 0
+	for _, e := range g.Editions {
+		if len(e.Magnets) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 func fill(dst *string, v string) {
 	if *dst == "" {
 		*dst = v
@@ -205,7 +219,7 @@ func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]
 			continue
 		}
 		out = append(out, GameSummary{ID: g.ID, Title: g.Title, Cover: g.Cover, Genres: g.Genres, Platforms: g.Platforms,
-			Editions: len(g.Editions), Torrents: count[g.ID], Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
+			Editions: len(g.Editions), MagnetEditions: g.magnetEditions(), Torrents: count[g.ID], Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
 	}
 	return out, nil
 }

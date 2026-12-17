@@ -13,7 +13,7 @@ que transforma publicações em fichas e acompanhe os torrents vinculados a elas
 - **Perfis** — configuração reutilizável de interpretação e exibição por tipo de
   conteúdo. O primeiro é o **SpoonGirl**, para jogos.
 - **Torrents** — pelo Gardarr: vincular um torrent existente, adicionar um magnet
-  ou arquivo `.torrent` escolhendo o worker, acompanhar, pausar e retomar.
+  da publicação ou arquivo `.torrent` pessoal escolhendo o worker, acompanhar, pausar e retomar.
 
 Associar um feed a um perfil nunca inicia download: toda adição é um ato
 explícito do operador.
@@ -148,6 +148,15 @@ envio não duplica a adição; quando a resposta do Gardarr é incerta, o Scout
 consulta a lista antes de qualquer nova tentativa. Com o Gardarr ou um worker
 fora do ar, o vínculo é mantido e exibido como indisponível. Se o torrent mudar
 de instância, reatribua o vínculo na ficha.
+
+**Origens de torrent.** No editor do perfil escolha pelo menos uma origem:
+links magnet das publicações da edição e/ou arquivo `.torrent` pessoal. O
+SpoonGirl começa com apenas links da publicação e categoria `Games`; perfis
+antigos sem essa opção mantêm ambas as origens. O servidor também valida a
+origem e não aceita magnet colado que não pertença à edição. Adicione pela
+ficha, pela grade inicial ou pela lista de publicações; quando há várias edições,
+escolha uma no diálogo. A migração atualiza a configuração do SpoonGirl e a
+versão do banco: faça backup antes da implantação.
 
 **Categoria.** O diálogo de adição vem com a categoria do perfil, que pode ser
 trocada ali. O SpoonGirl sugere `Games`, a categoria de jogos do Gardarr; para
