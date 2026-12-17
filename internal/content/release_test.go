@@ -79,6 +79,10 @@ func TestRepackHeaderVariations(t *testing.T) {
 			"Maré Alta – v2.3", []string{"Languages: ENG"},
 			"", "", 0, []string{"genre", "size"},
 		},
+		"unreadable download size": {
+			"Maré Alta – v2.5", []string{"Genres/Tags: Logic", "Original Size: 21.1 GB", "Repack Size: from 2 to 3 GB"},
+			"", "", 1, []string{"size"},
+		},
 		"alternatives": {
 			"Maré Alta – v2.4", []string{"Genres/Tags: Logic", "Companies: Oficina Coral, Coletivo Duna", "Repack Size: <strong>26.9/27.3 GB or 34.7/35.1 GB</strong>"},
 			"Oficina Coral, Coletivo Duna", "26.9/27.3 GB or 34.7/35.1 GB", 1, nil,
@@ -114,6 +118,18 @@ func TestInferredPlatform(t *testing.T) {
 		if got := (Game{}).Parse(tc.cfg, tc.pub).Platform; got != tc.want {
 			t.Errorf("%s: platform %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestLongCompanyLists(t *testing.T) {
+	var names []string
+	for i := range 20 {
+		names = append(names, fmt.Sprintf("Estúdio Inventado Número %d", i))
+	}
+	a := Game{}.Parse(Config{}, repackPost("Farol – v1", "Companies: "+strings.Join(names, ", ")+", Editora A"))
+	b := Game{}.Parse(Config{}, repackPost("Farol – v1", "Companies: "+strings.Join(names, ", ")+", Editora B"))
+	if a.Developer == b.Developer || !strings.HasSuffix(a.Developer, "Editora A") {
+		t.Fatalf("lists cut: %q", a.Developer)
 	}
 }
 

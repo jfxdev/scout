@@ -12,6 +12,9 @@ import (
 // sites publish it next to the download size.
 const originalSize = "original_size"
 
+// maxCompanies bounds the stored list of companies.
+const maxCompanies = 1000
+
 // sizeRe reads a size such as "4,2 GB" or "from 6.6 GB" (a selective
 // download: the smallest choice), also with variants: "11.2/11.7 GB",
 // "7.3~7.7 GB", "43.7 or 53.7 GB" or "1.2/1.3 GB or 2/2.2 GB". The first number

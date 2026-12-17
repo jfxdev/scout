@@ -93,7 +93,8 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 		p.Platform = canonical
 	}
 	p.Version = clip(strings.TrimPrefix(strings.TrimPrefix(first(fields["version"], titleVersion), "v"), "V"), 60)
-	p.Developer = clip(companies(fields["developer"]), maxField)
+	// The whole list is compared when grouping, so it is only cut when absurd.
+	p.Developer = clip(companies(fields["developer"]), maxCompanies)
 	if y := yearRe.FindString(fields["year"]); y != "" {
 		p.Year, _ = strconv.Atoi(y)
 	}
@@ -104,11 +105,8 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 			p.Genres = append(p.Genres, clip(genre, 60))
 		}
 	}
-	for _, size := range []string{fields["size"], fields[originalSize]} {
-		if p.Size, p.SizeBytes = parseSize(size); p.Size != "" {
-			break
-		}
-	}
+	// The original size counts only when the post gives no download size.
+	p.Size, p.SizeBytes = parseSize(first(fields["size"], fields[originalSize]))
 	p.Description = clip(first(fields["description"], strings.Join(prose, "\n\n")), maxDescription)
 
 	cover := ""
