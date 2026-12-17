@@ -96,6 +96,12 @@ CREATE TABLE sessions (
   expires_at INTEGER NOT NULL
 );
 INSERT INTO profiles(slug, name, kind, config) VALUES ('spoongirl', 'SpoonGirl', 'game', '{}');
+`, `
+-- SpoonGirl suggests Gardarr's games category unless the operator chose one.
+-- Only new additions use it; the spelling sent is the one already in use.
+UPDATE profiles SET config = json_set(config, '$.torrent_category', 'Games')
+WHERE slug = 'spoongirl' AND json_valid(config)
+  AND COALESCE(json_extract(config, '$.torrent_category'), '') = '';
 `}
 
 // Open opens the database in dir and brings it to the current version.

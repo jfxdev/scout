@@ -396,7 +396,7 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 		return a, err
 	}
 
-	options := gardarr.AddOptions{Category: r.Category, Tags: r.Tags}
+	options := gardarr.AddOptions{Category: s.addCategory(ctx, r.Category, r.WorkerID, listing), Tags: r.Tags}
 	if r.Magnet != "" {
 		err = s.Torrents.AddMagnet(ctx, r.WorkerID, r.Magnet, options)
 	} else {

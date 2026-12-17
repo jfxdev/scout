@@ -126,6 +126,16 @@ consulta a lista antes de qualquer nova tentativa. Com o Gardarr ou um worker
 fora do ar, o vínculo é mantido e exibido como indisponível. Se o torrent mudar
 de instância, reatribua o vínculo na ficha.
 
+**Categoria.** O diálogo de adição vem com a categoria do perfil, que pode ser
+trocada ali. O SpoonGirl sugere `Games`, a categoria de jogos do Gardarr; para
+mudar, edite o perfil. O qBittorrent diferencia maiúsculas de minúsculas, então
+o Scout mantém a grafia que já existe: primeiro uma usada pelos torrents do
+worker escolhido (a informada, se for uma delas; senão a do Gardarr; senão a
+mais usada), depois a do cadastro de categorias do Gardarr; sem nenhuma, envia o
+que foi informado. Isso vale só para novas adições: torrents e vínculos existentes não
+mudam. Uma categoria criada no qBittorrent sem torrents nem cadastro no Gardarr
+não é vista.
+
 ## Limites conhecidos
 
 - Um único operador; não há papéis.

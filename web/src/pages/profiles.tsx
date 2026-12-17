@@ -89,7 +89,11 @@ function ProfileDialog({
           <Field label="Plataforma padrão" htmlFor="profile-platform" hint="Usada quando a publicação não informa a plataforma.">
             <Input id="profile-platform" value={platform} onChange={(e) => setPlatform(e.target.value)} />
           </Field>
-          <Field label="Categoria sugerida no Gardarr" htmlFor="profile-category">
+          <Field
+            label="Categoria no Gardarr"
+            htmlFor="profile-category"
+            hint="Vem preenchida ao adicionar um torrent. Se o worker ou o Gardarr já tiver a categoria com outras maiúsculas e minúsculas, essa grafia é mantida."
+          >
             <Input id="profile-category" value={category} onChange={(e) => setCategory(e.target.value)} />
           </Field>
           <Field label="Etiquetas sugeridas" htmlFor="profile-tags" hint="Separadas por vírgula.">

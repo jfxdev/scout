@@ -172,6 +172,8 @@ def main():
 
     wait("qBittorrent worker", add_worker)
     expires = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+    # Gardarr's games category; additions must keep its spelling.
+    admin.call("POST", "/v1/categories", {"name": "Games", "release_type": "game", "metadata_source": "tgdb"})
     token = admin.call("POST", "/v1/api-tokens", {"name": "scout-e2e", "scope": "write", "expires_on": expires})
     ENV["E2E_GARDARR_TOKEN"] = token.get("token") or token.get("value")
     check(ENV["E2E_GARDARR_TOKEN"], f"no token in {list(token)}")
@@ -196,6 +198,7 @@ def main():
 
     step("subscribing, categorizing and linking the feed to SpoonGirl")
     profile = next(p for p in scout.call("GET", "/api/profiles") if p["slug"] == "spoongirl")
+    check(profile["config"].get("torrent_category") == "Games", profile)
     feed = scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml", "category": "Jogos", "profile_id": profile["id"]})["id"]
     scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml"}, want=(422,))
     # FreshRSS rewrites some characters. The read-after-write check must not take
@@ -251,7 +254,7 @@ def main():
 
     step("adding a magnet, then repeating the request")
     info_hash = hashlib.sha1(b"scout-e2e-magnet").hexdigest()
-    request = {"request_id": uuid.uuid4().hex, "worker_id": worker, "category": "jogos",
+    request = {"request_id": uuid.uuid4().hex, "worker_id": worker, "category": "games",
                "magnet_uri": f"magnet:?xt=urn:btih:{info_hash}&dn=Lanterna.de.Vidro.teste"}
     attempt = add(windows["id"], request)
     check(attempt["status"] == "confirmed", attempt)
@@ -272,6 +275,8 @@ def main():
     overview, links = observed()
     check(sorted(t["hash"] for t in overview["torrents"]) == sorted([info_hash, file_hash]), overview["torrents"])
     check(len(overview["links"]) == 2 and links[info_hash]["status"] == "observed", overview["links"])
+    categories = {t["hash"]: t["category"] for t in overview["torrents"]}
+    check(categories[info_hash] == "Games", f"Gardarr's spelling must be kept: {categories}")
 
     step("linking an existing torrent, pausing and resuming")
     mare = scout.call("GET", f"/api/games/{next(g['id'] for g in games if g['title'] == 'Maré Alta')}")["game"]

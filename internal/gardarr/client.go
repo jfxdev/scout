@@ -105,6 +105,15 @@ func (l Listing) Find(workerID string, hashes ...string) (Torrent, bool) {
 	return Torrent{}, false
 }
 
+// Category is an entry of Gardarr's category registry, which is global rather
+// than per worker. When a torrent is added, Gardarr hands the category name to
+// the worker's qBittorrent as given, and qBittorrent tells "Games" and "games"
+// apart: an unknown spelling becomes a new category there.
+type Category struct {
+	Name        string `json:"name"`
+	ReleaseType string `json:"release_type"`
+}
+
 type AddOptions struct {
 	Category string
 	Tags     []string
@@ -196,6 +205,15 @@ func (c *Client) List(ctx context.Context) (Listing, error) {
 		l.WorkerErrors[id] = true
 	}
 	return l, nil
+}
+
+// Categories lists the categories registered in Gardarr.
+func (c *Client) Categories(ctx context.Context) ([]Category, error) {
+	var res []Category
+	if err := c.do(ctx, c.read, http.MethodGet, "/v1/categories", "", nil, &res); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // AddMagnet asks a worker to add a magnet link. Gardarr returns the existing
