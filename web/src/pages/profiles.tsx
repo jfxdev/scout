@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { act, Failure, Field, Loading, PageHeader } from '@/components/common'
 import { request, type Interpreter, type Profile } from '@/lib/api'
 import { fieldLabel } from '@/lib/format'
+import { profileHref } from '@/lib/home'
 import { useLoad } from '@/lib/use-load'
 
 const splitList = (value: string) => value.split(',').map((v) => v.trim()).filter(Boolean)
@@ -154,7 +155,7 @@ export function ProfilesPage() {
                 </p>
                 <div className="flex gap-2">
                   <Button asChild className="flex-1">
-                    <Link to={`/perfis/${profile.id}`}>Ver fichas</Link>
+                    <Link to={profileHref(profile.slug)}>Ver fichas</Link>
                   </Button>
                   <Button variant="outline" size="icon" aria-label={`Editar ${profile.name}`} onClick={() => setEditing(profile)} disabled={!interpreters.data}>
                     <Pencil />

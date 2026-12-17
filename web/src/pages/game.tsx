@@ -14,6 +14,7 @@ import { act, Confirm, Failure, Field, Loading, Picture } from '@/components/com
 import { TorrentCard } from '@/components/torrent-row'
 import { request, type Attempt, type Edition, type Game, type GameSummary, type Link, type Overview, type Profile, type Torrent } from '@/lib/api'
 import { fieldList, formatDate, stateLabel } from '@/lib/format'
+import { profileHref } from '@/lib/home'
 import { useLoad } from '@/lib/use-load'
 
 const editionName = (edition: Edition) =>
@@ -320,7 +321,7 @@ function GameView({ id }: { id: string }) {
 
   return (
     <article>
-      <RouterLink to={`/perfis/${game.profile_id}`} className="text-sm text-muted-foreground hover:text-foreground">
+      <RouterLink to={profile ? profileHref(profile.slug) : `/perfis/${game.profile_id}`} className="text-sm text-muted-foreground hover:text-foreground">
         ← {profile?.name ?? 'Perfil'}
       </RouterLink>
       <div className="mt-3 empty:hidden">
