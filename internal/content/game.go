@@ -1,7 +1,6 @@
 package content
 
 import (
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -36,12 +35,14 @@ const (
 var defaultAliases = map[string][]string{
 	"title":       {"titulo", "nome", "nome do jogo", "title", "game"},
 	"platform":    {"plataforma", "plataformas", "sistema", "platform", "system"},
-	"genre":       {"genero", "generos", "genre", "genres"},
+	"genre":       {"genero", "generos", "genre", "genres", "genres/tags", "genre/tags", "generos/tags"},
 	"version":     {"versao", "version", "build"},
-	"size":        {"tamanho", "size", "tamanho do arquivo", "file size"},
-	"developer":   {"desenvolvedor", "desenvolvedora", "estudio", "developer"},
+	"size":        {"tamanho", "size", "tamanho do arquivo", "file size", "repack size", "tamanho do repack", "download size", "tamanho do download"},
+	"developer":   {"desenvolvedor", "desenvolvedora", "estudio", "developer", "desenvolvedores", "desenvolvedoras", "estudios", "developers", "company", "companies", "empresa", "empresas"},
 	"year":        {"ano", "lancamento", "data de lancamento", "year", "release date", "ano de lancamento"},
 	"description": {"descricao", "sinopse", "sobre", "sobre o jogo", "description", "about"},
+	// Only a fallback for "size", so it is not offered for profile aliases.
+	originalSize: {"original size", "tamanho original"},
 }
 
 var platforms = []struct {
@@ -61,7 +62,6 @@ var platforms = []struct {
 var (
 	bracketRe = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|\{[^}]*\}`)
 	versionRe = regexp.MustCompile(`(?i)(?:^|\s)(?:v\.? ?(\d+(?:\.\d+)+[a-z]?|\d+)|vers[aã]o ?(\d+(?:\.\d+)*)|(build ?\d+))(?:\s|$)`)
-	sizeRe    = regexp.MustCompile(`(?i)^\s*(\d+(?:[.,]\d+)?)\s*([kmgt])i?b\b`)
 	yearRe    = regexp.MustCompile(`\b(19[7-9]\d|20\d\d)\b`)
 )
 
@@ -88,12 +88,13 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 		title = v
 	}
 	p.Title = clip(title, maxField)
-	p.Platform = clip(first(fields["platform"], titlePlatform, cfg.DefaultPlatform), maxField)
+	p.Platform = clip(first(fields["platform"], titlePlatform, cfg.DefaultPlatform, inferPlatform(pub.Title, doc)), maxField)
 	if canonical := platformNames(p.Platform); canonical != "" {
 		p.Platform = canonical
 	}
 	p.Version = clip(strings.TrimPrefix(strings.TrimPrefix(first(fields["version"], titleVersion), "v"), "V"), 60)
-	p.Developer = clip(fields["developer"], maxField)
+	// The whole list is compared when grouping, so it is only cut when absurd.
+	p.Developer = clip(companies(fields["developer"]), maxCompanies)
 	if y := yearRe.FindString(fields["year"]); y != "" {
 		p.Year, _ = strconv.Atoi(y)
 	}
@@ -104,14 +105,8 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 			p.Genres = append(p.Genres, clip(genre, 60))
 		}
 	}
-	if m := sizeRe.FindStringSubmatch(fields["size"]); m != nil {
-		n, err := strconv.ParseFloat(strings.Replace(m[1], ",", ".", 1), 64)
-		power := strings.Index("kmgt", strings.ToLower(m[2])) + 1
-		if bytes := n * math.Pow(1024, float64(power)); err == nil && bytes < 1<<50 {
-			p.SizeBytes = int64(bytes)
-			p.Size = strings.TrimSpace(m[0])
-		}
-	}
+	// The original size counts only when the post gives no download size.
+	p.Size, p.SizeBytes = parseSize(first(fields["size"], fields[originalSize]))
 	p.Description = clip(first(fields["description"], strings.Join(prose, "\n\n")), maxDescription)
 
 	cover := ""
