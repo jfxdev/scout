@@ -10,7 +10,7 @@
 # there instead (see README, "Instalação na stack do FreshRSS").
 services:
   scout:
-    image: ${SCOUT_IMAGE:-ghcr.io/jfxdev/scout}:${SCOUT_VERSION:?set an explicit version, such as v0.1.0}
+    image: ${SCOUT_IMAGE:-ghcr.io/jfxdev/scout}:${SCOUT_VERSION:?set a published release, such as v0.1.0 or vYYYY.MM.DD}
     container_name: scout
     restart: unless-stopped
     user: "1000:1000"
