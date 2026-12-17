@@ -87,7 +87,7 @@ export function FeedPage() {
                         size="sm"
                         onClick={() =>
                           act(async () => {
-                            const created = await request<{ game_id: number }>('POST', `/api/feeds/${id}/pages`, { item_id: item.id })
+                            const created = await request<{ game_id: number }>('POST', `/api/feeds/${id}/pages`, { publication_id: item.publication_id })
                             navigate(`/jogos/${created.game_id}`)
                           })
                         }

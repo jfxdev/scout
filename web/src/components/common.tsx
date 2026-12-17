@@ -113,10 +113,10 @@ export function Confirm({
   const [busy, setBusy] = useState(false)
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90svh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogDescription className="break-words [overflow-wrap:anywhere]">{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>

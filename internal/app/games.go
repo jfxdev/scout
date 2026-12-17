@@ -71,8 +71,8 @@ type pageRow struct {
 
 // pages builds game pages from their publications, newest first, so a page
 // holds no copy that could drift from its sources.
-func (s *Service) pages(ctx context.Context, where string, args ...any) ([]*Game, error) {
-	rows, err := query(ctx, s.DB, func(r *sql.Rows) (pageRow, error) {
+func pages(ctx context.Context, db querier, where string, args ...any) ([]*Game, error) {
+	rows, err := query(ctx, db, func(r *sql.Rows) (pageRow, error) {
 		var row pageRow
 		var published, processed int64
 		var raw string
@@ -169,16 +169,28 @@ func fill(dst *string, v string) {
 	}
 }
 
+// snapshot reads pages and links in one transaction, so a concurrent move
+// cannot make them disagree.
+func (s *Service) snapshot(ctx context.Context, where string, args ...any) ([]*Game, []Link, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	games, err := pages(ctx, tx, where, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	links, err := links(ctx, tx, where, args...)
+	return games, links, err
+}
+
 // Games lists the pages of a profile, filtered by title.
 func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]GameSummary, error) {
 	if _, err := s.Profile(ctx, profileID); err != nil {
 		return nil, err
 	}
-	games, err := s.pages(ctx, "g.profile_id = ?", profileID)
-	if err != nil {
-		return nil, err
-	}
-	links, err := s.links(ctx, "g.profile_id = ?", profileID)
+	games, links, err := s.snapshot(ctx, "g.profile_id = ?", profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +212,7 @@ func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]
 
 // Game returns one page with its editions, sources and stored torrent links.
 func (s *Service) Game(ctx context.Context, id int64) (*Game, error) {
-	games, err := s.pages(ctx, "g.id = ?", id)
+	games, links, err := s.snapshot(ctx, "g.id = ?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +220,6 @@ func (s *Service) Game(ctx context.Context, id int64) (*Game, error) {
 		return nil, ErrNotFound
 	}
 	g := games[0]
-	links, err := s.links(ctx, "g.id = ?", id)
-	if err != nil {
-		return nil, err
-	}
 	for _, l := range links {
 		for i := range g.Editions {
 			if g.Editions[i].ID == l.EditionID {

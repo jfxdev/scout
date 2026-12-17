@@ -24,6 +24,7 @@ describe('rows', () => {
     const result = rows(overview({ torrents: [torrent], links: [link({ hash: 'AA', status: 'observed' })] }))
     expect(result).toHaveLength(1)
     expect(result[0].links).toHaveLength(1)
+    expect(result[0]).toMatchObject({ name: 'atual', state: 'UPLOADING', torrent })
     expect(result[0].workerName).toBe('Alfa')
   })
 })

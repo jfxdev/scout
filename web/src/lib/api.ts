@@ -44,6 +44,7 @@ export type FeedItem = {
   published: string | null
   parsed: Parsed | null
   game_id: number
+  publication_id: number
 }
 export type FeedItems = { feed: Feed; items: FeedItem[]; continuation: string }
 export type SyncResult = { read: number; new: number; updated: number; unrecognized: number }
@@ -150,14 +151,17 @@ export class ApiError extends Error {
 
 let csrf = ''
 let onSignedOut = () => {}
+let generation = 0
 
 export function configureSession(token: string | undefined, signedOut: () => void) {
   csrf = token ?? ''
   onSignedOut = signedOut
+  generation++
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {}
+  const session = generation
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
   let payload: BodyInit | undefined
   if (body instanceof FormData) {
@@ -175,7 +179,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   if (response.status === 204) return undefined as T
   const data = await response.json().catch(() => null)
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/api/auth/')) onSignedOut()
+    // A late refusal of an earlier session must not end the current one.
+    if (response.status === 401 && session === generation && !path.startsWith('/api/auth/')) onSignedOut()
     throw new ApiError(response.status, data?.error ?? `Falha na requisição (${response.status}).`)
   }
   return data as T

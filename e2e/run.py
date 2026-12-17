@@ -30,7 +30,10 @@ STATE = HERE / ".state"
 COMPOSE = ["docker", "compose", "-f", str(HERE / "compose.yaml")]
 SCOUT = f"http://127.0.0.1:{os.environ.get('E2E_SCOUT_PORT', '18080')}"
 GARDARR = f"http://127.0.0.1:{os.environ.get('E2E_GARDARR_PORT', '13200')}"
-ENV = dict(os.environ, E2E_ENCRYPTION_KEY=base64.b64encode(os.urandom(32)).decode())
+# qBittorrent takes ownership of its bind mount, so it runs as the invoking user:
+# otherwise the next run cannot remove the directory on Linux.
+ENV = dict(os.environ, E2E_ENCRYPTION_KEY=base64.b64encode(os.urandom(32)).decode(),
+           E2E_UID=str(os.getuid()), E2E_GID=str(os.getgid()))
 
 
 def compose(*args, stdin=None):
@@ -194,7 +197,14 @@ def main():
     profile = next(p for p in scout.call("GET", "/api/profiles") if p["slug"] == "spoongirl")
     feed = scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml", "category": "Jogos", "profile_id": profile["id"]})["id"]
     scout.call("POST", "/api/feeds", {"url": "http://feed.test/jogos.xml"}, want=(422,))
-    scout.call("PATCH", f"/api/feeds/{feed}", {"title": "Jogos de teste"})
+    # FreshRSS rewrites some characters. The read-after-write check must not take
+    # that for a change that was not applied.
+    named = {"title": "Jogos & 'demos' \"ção\"", "category": "Ação & 'luta'"}
+    scout.call("PATCH", f"/api/feeds/{feed}", named)
+    listed = next(f for f in scout.call("GET", "/api/feeds")["feeds"] if f["id"] == feed)
+    check((listed["title"].replace("\uff06", "&"), listed["category"]) == (named["title"], named["category"]), listed)
+    scout.call("PATCH", f"/api/feeds/{feed}", named)
+    scout.call("PATCH", f"/api/feeds/{feed}", {"title": "Jogos de teste", "category": "Jogos"})
     listed = next(f for f in scout.call("GET", "/api/feeds")["feeds"] if f["id"] == feed)
     check((listed["title"], listed["category"], listed["profile_id"]) == ("Jogos de teste", "Jogos", profile["id"]), listed)
 

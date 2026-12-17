@@ -442,12 +442,12 @@ func (s *server) createPage(w http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	var body struct {
-		ItemID string `json:"item_id"`
+		PublicationID int64 `json:"publication_id"`
 	}
 	if err := decode(w, r, &body); err != nil {
 		return nil, err
 	}
-	game, err := s.app.CreatePage(r.Context(), id, body.ItemID)
+	game, err := s.app.CreatePage(r.Context(), id, body.PublicationID)
 	if err != nil {
 		return nil, err
 	}

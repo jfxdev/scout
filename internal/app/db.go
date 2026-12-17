@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -99,6 +100,14 @@ INSERT INTO profiles(slug, name, kind, config) VALUES ('spoongirl', 'SpoonGirl',
 
 // Open opens the database in dir and brings it to the current version.
 func Open(ctx context.Context, dir string) (*sql.DB, error) {
+	// A relative path would be read as the authority of the file: URI.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
+	}
 	dsn := url.URL{Scheme: "file", Path: filepath.Join(dir, "scout.db")}
 	dsn.RawQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn.String())
@@ -113,9 +122,9 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
-	if version > len(schema) {
+	if version < 0 || version > len(schema) {
 		db.Close()
-		return nil, fmt.Errorf("database version %d is newer than this Scout (%d)", version, len(schema))
+		return nil, fmt.Errorf("database version %d is not supported by this Scout (%d)", version, len(schema))
 	}
 	for ; version < len(schema); version++ {
 		tx, err := db.BeginTx(ctx, nil)

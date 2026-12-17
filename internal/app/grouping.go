@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	"github.com/jfxdev/scout/internal/content"
 )
@@ -63,11 +64,15 @@ func assignEdition(ctx context.Context, tx *sql.Tx, profileID int64, p content.P
 	return res.LastInsertId()
 }
 
+// matchGame returns the page a publication belongs to, or 0 when none or more
+// than one qualifies: in doubt, pages stay separate.
 func matchGame(members []member, p content.Parsed) int64 {
-	corroborated, conflicting := map[int64]bool{}, map[int64]bool{}
+	corroborated, conflicting, sameYear := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	var order []int64
 	for _, m := range members {
-		order = append(order, m.game)
+		if !slices.Contains(order, m.game) {
+			order = append(order, m.game)
+		}
 		sameDeveloper := p.Developer != "" && content.Fold(m.parsed.Developer) == content.Fold(p.Developer)
 		if sameDeveloper || (p.Cover != "" && m.parsed.Cover == p.Cover) {
 			corroborated[m.game] = true
@@ -76,17 +81,24 @@ func matchGame(members []member, p content.Parsed) int64 {
 			(p.Year != 0 && m.parsed.Year != 0 && p.Year != m.parsed.Year) {
 			conflicting[m.game] = true
 		}
-	}
-	for _, id := range order {
-		if corroborated[id] && !conflicting[id] {
-			return id
+		if m.parsed.Year == p.Year {
+			sameYear[m.game] = true
 		}
 	}
-	return 0
+	candidates := slices.DeleteFunc(order, func(id int64) bool { return !corroborated[id] || conflicting[id] })
+	if len(candidates) > 1 {
+		// Only a page agreeing on the year, known or not, settles the doubt.
+		candidates = slices.DeleteFunc(candidates, func(id int64) bool { return !sameYear[id] })
+	}
+	if len(candidates) != 1 {
+		return 0
+	}
+	return candidates[0]
 }
 
-// sameEdition requires a version: without one two releases cannot be told apart.
+// sameEdition requires version, platform and size in both publications: with
+// any of them missing two releases cannot be told apart.
 func sameEdition(a, b content.Parsed) bool {
-	return b.Version != "" && a.Version == b.Version &&
+	return b.Version != "" && b.Platform != "" && b.SizeBytes != 0 && a.Version == b.Version &&
 		content.Fold(a.Platform) == content.Fold(b.Platform) && a.SizeBytes == b.SizeBytes
 }

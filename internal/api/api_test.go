@@ -333,7 +333,7 @@ func TestPagesEditionsAndReprocessing(t *testing.T) {
 			if item.GameID != 0 || item.Parsed == nil || item.Parsed.Status != "unrecognized" {
 				t.Fatalf("%+v", item)
 			}
-			e.call(200, "POST", "/api/feeds/"+id(feed)+"/pages", map[string]string{"item_id": item.ID}, &moved)
+			e.call(200, "POST", "/api/feeds/"+id(feed)+"/pages", map[string]int64{"publication_id": item.PublicationID}, &moved)
 			if e.game(moved.GameID).Title != "Boletim semanal" {
 				t.Fatal("page")
 			}

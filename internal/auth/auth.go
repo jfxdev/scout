@@ -3,12 +3,14 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -34,7 +36,9 @@ const (
 	sessionName  = "scout_session"
 	flowName     = "scout_oidc"
 	flowLifetime = 10 * time.Minute
-	maxFlows     = 1000
+	// providerTimeout bounds every request to the identity provider, including
+	// the signing key fetches that logins share.
+	providerTimeout = 15 * time.Second
 )
 
 type Session struct {
@@ -42,23 +46,57 @@ type Session struct {
 	CSRF    string
 }
 
+// flow is a login in progress. It travels in a signed cookie, so starting
+// logins holds no server state that others could exhaust.
 type flow struct {
-	nonce, verifier string
-	expires         time.Time
+	State    string `json:"state"`
+	Nonce    string `json:"nonce"`
+	Verifier string `json:"verifier"`
+	Expires  int64  `json:"expires"`
 }
 
 type Auth struct {
-	cfg config.Config
-	db  *sql.DB
+	cfg    config.Config
+	db     *sql.DB
+	client *http.Client
+	// key signs login flows; a restart drops those in progress.
+	key []byte
 
 	mu       sync.Mutex
 	tries    map[string][]time.Time
-	flows    map[string]flow
 	provider *oidc.Provider
 }
 
 func New(cfg config.Config, db *sql.DB) *Auth {
-	return &Auth{cfg: cfg, db: db, tries: map[string][]time.Time{}, flows: map[string]flow{}}
+	return &Auth{cfg: cfg, db: db, client: &http.Client{Timeout: providerTimeout}, key: []byte(random()), tries: map[string][]time.Time{}}
+}
+
+func (a *Auth) sign(payload string) string {
+	mac := hmac.New(sha256.New, a.key)
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (a *Auth) seal(f flow) (string, error) {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return "", err
+	}
+	payload := base64.RawURLEncoding.EncodeToString(raw)
+	return payload + "." + a.sign(payload), nil
+}
+
+func (a *Auth) unseal(value string) (flow, bool) {
+	var f flow
+	payload, signature, ok := strings.Cut(value, ".")
+	if !ok || !hmac.Equal([]byte(signature), []byte(a.sign(payload))) {
+		return f, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil || json.Unmarshal(raw, &f) != nil {
+		return f, false
+	}
+	return f, time.Now().Unix() < f.Expires
 }
 
 func random() string {
@@ -202,7 +240,7 @@ func (a *Auth) oauth(ctx context.Context) (*oauth2.Config, *oidc.Provider, error
 	if provider == nil {
 		var err error
 		// Discovery is deferred so that Scout starts while the issuer is down.
-		provider, err = oidc.NewProvider(context.WithoutCancel(ctx), a.cfg.OIDCIssuer)
+		provider, err = oidc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), a.client), a.cfg.OIDCIssuer)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -225,17 +263,13 @@ func (a *Auth) StartOIDC(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	state, f := random(), flow{nonce: random(), verifier: oauth2.GenerateVerifier(), expires: time.Now().Add(flowLifetime)}
-	a.mu.Lock()
-	for key, old := range a.flows {
-		if time.Now().After(old.expires) || len(a.flows) >= maxFlows {
-			delete(a.flows, key)
-		}
+	f := flow{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Expires: time.Now().Add(flowLifetime).Unix()}
+	sealed, err := a.seal(f)
+	if err != nil {
+		return err
 	}
-	a.flows[state] = f
-	a.mu.Unlock()
-	http.SetCookie(w, a.cookie(flowName, state, flowLifetime))
-	http.Redirect(w, r, conf.AuthCodeURL(state, oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)), http.StatusFound)
+	http.SetCookie(w, a.cookie(flowName, sealed, flowLifetime))
+	http.Redirect(w, r, conf.AuthCodeURL(f.State, oidc.Nonce(f.Nonce), oauth2.S256ChallengeOption(f.Verifier)), http.StatusFound)
 	return nil
 }
 
@@ -244,27 +278,25 @@ func (a *Auth) FinishOIDC(w http.ResponseWriter, r *http.Request) error {
 	state := r.URL.Query().Get("state")
 	c, err := r.Cookie(a.cookieName(flowName))
 	http.SetCookie(w, a.cookie(flowName, "", 0))
-	if err != nil || state == "" || c.Value != state {
+	if err != nil || state == "" {
 		return ErrCredentials
 	}
-	a.mu.Lock()
-	f, ok := a.flows[state]
-	delete(a.flows, state)
-	a.mu.Unlock()
-	if !ok || time.Now().After(f.expires) {
+	f, ok := a.unseal(c.Value)
+	if !ok || f.State != state {
 		return ErrCredentials
 	}
 	conf, provider, err := a.oauth(r.Context())
 	if err != nil {
 		return err
 	}
-	token, err := conf.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(f.verifier))
+	ctx := oidc.ClientContext(r.Context(), a.client)
+	token, err := conf.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(f.Verifier))
 	if err != nil {
 		return ErrCredentials
 	}
 	raw, _ := token.Extra("id_token").(string)
-	id, err := provider.Verifier(&oidc.Config{ClientID: a.cfg.OIDCClientID}).Verify(r.Context(), raw)
-	if err != nil || id.Nonce != f.nonce {
+	id, err := provider.Verifier(&oidc.Config{ClientID: a.cfg.OIDCClientID}).Verify(ctx, raw)
+	if err != nil || id.Nonce != f.Nonce {
 		return ErrCredentials
 	}
 	var claims struct {

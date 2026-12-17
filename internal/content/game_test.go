@@ -117,3 +117,21 @@ func TestMatchKey(t *testing.T) {
 		t.Fatal(MatchKey("  Órbita: Sete! "))
 	}
 }
+
+func TestAwkwardMarkup(t *testing.T) {
+	parse := func(html string) Parsed {
+		return Game{}.Parse(Config{}, Publication{Title: "Jogo [Linux] v1.0", HTML: html})
+	}
+	cell := parse(`<table><tr><th>Descrição</th><td><h3>Sobre</h3><p>Curta.</p></td></tr><tr><th>Versão</th><td>2.0</td></tr></table>`)
+	if cell.Description != "Sobre Curta." || cell.Version != "2.0" {
+		t.Errorf("table cell: %q %q", cell.Description, cell.Version)
+	}
+	repeated := parse(`<p>Gênero: Ação</p><p>Descrição: Um jogo.</p><p>Gênero: Outro</p><p>Aviso solto.</p>`)
+	if repeated.Description != "Um jogo." || len(repeated.Genres) != 1 || repeated.Genres[0] != "Ação" {
+		t.Errorf("repeated label: %q %v", repeated.Description, repeated.Genres)
+	}
+	broken := Game{}.Parse(Config{}, Publication{Title: "Aviso", HTML: `<a href="magnet:?">x</a><a href="magnet:?dn=y">y</a>`})
+	if len(broken.Magnets) != 0 || broken.Status != StatusUnrecognized {
+		t.Errorf("magnet without info-hash: %v %s", broken.Magnets, broken.Status)
+	}
+}

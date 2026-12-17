@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -127,12 +129,17 @@ func Load() (Config, error) {
 	case public.Scheme != "https" && !isLoopback(public.Hostname()):
 		errs = append(errs, errors.New("SCOUT_PUBLIC_URL: https is required outside localhost"))
 	default:
-		c.PublicURL = public
+		c.PublicURL = origin(public)
+	}
+
+	if c.SessionTTL < time.Second {
+		errs = append(errs, errors.New("SCOUT_SESSION_TTL: at least 1s"))
 	}
 
 	switch c.AuthMode {
 	case AuthPassword:
-		if !strings.HasPrefix(c.PasswordHash, "$2") {
+		// Cost parses the hash; an unusable one would refuse every login.
+		if _, err := bcrypt.Cost([]byte(c.PasswordHash)); err != nil {
 			errs = append(errs, errors.New("SCOUT_OPERATOR_PASSWORD_HASH: a bcrypt hash is required (scout hash-password)"))
 		}
 	case AuthOIDC:
@@ -148,12 +155,25 @@ func Load() (Config, error) {
 	return c, errors.Join(errs...)
 }
 
+// origin writes the address as browsers send it in the Origin header: lower
+// case host and no default port.
+func origin(u *url.URL) *url.URL {
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return &url.URL{Scheme: u.Scheme, Host: host}
+}
+
 func parseHTTPURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("must be an http(s) URL")
 	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("must not carry credentials, query or fragment")
 	}
 	return u, nil

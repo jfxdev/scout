@@ -22,8 +22,8 @@ services:
     environment:
       QBT_LEGAL_NOTICE: confirm
       QBT_WEBUI_PORT: "8080"
-      PUID: "1000"
-      PGID: "1000"
+      PUID: ${E2E_UID:-1000}
+      PGID: ${E2E_GID:-1000}
     volumes:
       - ./.state/qbittorrent:/config
     # No route to the internet: nothing can actually be downloaded.

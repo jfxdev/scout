@@ -53,8 +53,8 @@ type Link struct {
 	Torrent      *gardarr.Torrent `json:"torrent"`
 }
 
-func (s *Service) links(ctx context.Context, where string, args ...any) ([]Link, error) {
-	return query(ctx, s.DB, func(r *sql.Rows) (Link, error) {
+func links(ctx context.Context, db querier, where string, args ...any) ([]Link, error) {
+	return query(ctx, db, func(r *sql.Rows) (Link, error) {
 		l := Link{Status: LinkUnknown, OtherWorkers: []string{}}
 		var seen int64
 		err := r.Scan(&l.ID, &l.EditionID, &l.GameID, &l.GameTitle, &l.ProfileID, &l.WorkerID, &l.Hash, &l.Name, &l.State, &l.Progress, &seen)
@@ -79,11 +79,11 @@ type Overview struct {
 // Overview reads workers and torrents and matches them with the stored links.
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	out := Overview{Workers: []gardarr.Worker{}, Unavailable: []string{}, Torrents: []gardarr.Torrent{}}
-	links, err := s.links(ctx, "1 = 1")
+	stored, err := links(ctx, s.DB, "1 = 1")
 	if err != nil {
 		return out, err
 	}
-	out.Links = links
+	out.Links = stored
 	listing, err := s.Torrents.List(ctx)
 	if err != nil {
 		out.Error = integrationMessage(err)
@@ -287,9 +287,11 @@ func (s *Service) Attempts(ctx context.Context, gameID int64) ([]Attempt, error)
 }
 
 func (s *Service) finish(ctx context.Context, a *Attempt, status, message string) error {
+	if _, err := s.DB.ExecContext(ctx, "UPDATE add_attempts SET status = ?, message = ? WHERE request_id = ?", status, message, a.RequestID); err != nil {
+		return err
+	}
 	a.Status, a.Message = status, message
-	_, err := s.DB.ExecContext(ctx, "UPDATE add_attempts SET status = ?, message = ? WHERE request_id = ?", status, message, a.RequestID)
-	return err
+	return nil
 }
 
 // confirm links the torrent when the worker is observed to hold it.
@@ -349,6 +351,13 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 		if previous.EditionID != r.EditionID || previous.WorkerID != r.WorkerID || previous.hashes[0] != hashes[0] {
 			return a, ErrConflict
 		}
+		// Additions are serialized, so a pending record was abandoned by an
+		// earlier failure and its outcome is unknown.
+		if previous.Status == AttemptPending {
+			if err := s.finish(ctx, &previous, AttemptUnknown, uncertain); err != nil {
+				return a, err
+			}
+		}
 		if previous.Status == AttemptUnknown {
 			return s.reconcile(ctx, previous)
 		}
@@ -374,6 +383,14 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 		VALUES (?, ?, ?, ?, ?, ?)`, a.RequestID, a.EditionID, a.WorkerID, string(raw), a.Status, time.Now().Unix()); err != nil {
 		return a, err
 	}
+	// Whatever fails from here on, the record must not stay pending.
+	defer func() {
+		if a.Status == AttemptPending {
+			// Best effort: a retry settles it if the database is still failing.
+			_, _ = s.DB.ExecContext(ctx, "UPDATE add_attempts SET status = ?, message = ? WHERE request_id = ? AND status = ?",
+				AttemptUnknown, uncertain, r.RequestID, AttemptPending)
+		}
+	}()
 	if ok, err := s.confirm(ctx, &a, listing); err != nil || ok {
 		a.AlreadyPresent = ok
 		return a, err

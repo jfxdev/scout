@@ -103,10 +103,15 @@ jogo, edição, publicação de origem e torrent. Uma ficha pode ter várias edi
 - Reprocessar uma publicação atualiza os dados sem duplicar e preserva os
   vínculos.
 - Título igual não basta para juntar publicações: é preciso também o mesmo
-  desenvolvedor ou a mesma capa, sem conflito de desenvolvedor ou ano. Na
-  dúvida, ficam fichas separadas; edições podem ser movidas manualmente.
+  desenvolvedor ou a mesma capa, sem conflito de desenvolvedor ou ano. Se mais de
+  uma ficha servir, só o ano desempata; na dúvida, ficam fichas separadas.
+- Duas publicações só formam uma edição quando ambas informam a mesma versão,
+  plataforma e tamanho. Edições podem ser movidas manualmente.
 - Publicação que o perfil não reconhece não vira ficha sozinha; há a ação
   "Criar ficha".
+- A associação feed–perfil acompanha mudanças de `http`/`https`, `www.` e barra
+  final no endereço. Se o FreshRSS passar a informar outro endereço, associe o
+  perfil novamente.
 - Trocar o perfil de um feed vale para as próximas leituras; fichas já criadas
   permanecem. Remover a inscrição também não apaga fichas nem vínculos.
 - O HTML do feed é reduzido a texto e campos estruturados; somente URLs `http`,

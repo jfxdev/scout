@@ -1,5 +1,5 @@
 import { ArrowRightLeft, ExternalLink, Link2, Plus, Unlink } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -36,12 +36,26 @@ function PickTorrent({
   onClose: () => void
 }) {
   const [search, setSearch] = useState('')
+  const [busy, setBusy] = useState(false)
+  // Set before the next render, so a second click cannot start a second write.
+  const picking = useRef(false)
+  async function pick(torrent: Torrent) {
+    if (picking.current) return
+    picking.current = true
+    setBusy(true)
+    if (await onPick(torrent)) {
+      onClose()
+      return
+    }
+    picking.current = false
+    setBusy(false)
+  }
   const names = new Map(overview.workers.map((w) => [w.id, w.name]))
   const matches = overview.torrents
     .filter((t) => `${t.name} ${t.hash}`.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.hash === preferredHash) - Number(a.hash === preferredHash) || a.name.localeCompare(b.name))
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -55,7 +69,8 @@ function PickTorrent({
               <button
                 type="button"
                 className="w-full rounded-lg border p-3 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-                onClick={async () => (await onPick(torrent)) && onClose()}
+                disabled={busy}
+                onClick={() => void pick(torrent)}
               >
                 <span className="block font-medium break-all">{torrent.name}</span>
                 <span className="text-xs text-muted-foreground">
@@ -177,15 +192,30 @@ function AddTorrent({
 function MoveEdition({ game, edition, onClose, onDone }: { game: Game; edition: Edition; onClose: () => void; onDone: (game: number) => void }) {
   const games = useLoad<GameSummary[]>(`/api/profiles/${game.profile_id}/games`)
   const [target, setTarget] = useState('0')
+  const [busy, setBusy] = useState(false)
+  const moving = useRef(false)
+  async function move() {
+    if (moving.current) return
+    moving.current = true
+    setBusy(true)
+    const ok = await act(async () => {
+      const moved = await request<{ game_id: number }>('POST', `/api/editions/${edition.id}/move`, { game_id: Number(target) })
+      onDone(moved.game_id)
+    }, 'Edição movida')
+    if (!ok) {
+      moving.current = false
+      setBusy(false)
+    }
+  }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Mover edição</DialogTitle>
           <DialogDescription>Publicações e torrents acompanham a edição. Use para separar ou juntar jogos.</DialogDescription>
         </DialogHeader>
         <Field label="Destino" htmlFor="move-target">
-          <NativeSelect id="move-target" className="w-full" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <NativeSelect id="move-target" className="w-full" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)}>
             <NativeSelectOption value="0">Nova ficha separada</NativeSelectOption>
             {games.data
               ?.filter((g) => g.id !== game.id)
@@ -197,14 +227,7 @@ function MoveEdition({ game, edition, onClose, onDone }: { game: Game; edition: 
           </NativeSelect>
         </Field>
         <DialogFooter>
-          <Button
-            onClick={() =>
-              act(async () => {
-                const moved = await request<{ game_id: number }>('POST', `/api/editions/${edition.id}/move`, { game_id: Number(target) })
-                onDone(moved.game_id)
-              }, 'Edição movida')
-            }
-          >
+          <Button disabled={busy} onClick={() => void move()}>
             Mover
           </Button>
         </DialogFooter>
@@ -219,8 +242,21 @@ type Open =
   | { kind: 'unlink'; link: Link }
 
 export function GamePage() {
-  const { id } = useParams()
+  const { id = '' } = useParams()
+  // Dialogs and their targets belong to one game: another one starts afresh.
+  return <GameView key={id} id={id} />
+}
+
+function GameView({ id }: { id: string }) {
   const navigate = useNavigate()
+  // A write that finishes after the operator left must not move them.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const page = useLoad<{ game: Game; attempts: Attempt[] }>(`/api/games/${id}`)
   const overview = useLoad<Overview>('/api/torrents', 5000)
   const profiles = useLoad<Profile[]>('/api/profiles')
@@ -342,7 +378,12 @@ export function GamePage() {
                 {edition.links.length === 0 && <p className="text-sm text-muted-foreground">Nenhum torrent vinculado.</p>}
                 <ul className="grid gap-2">
                   {edition.links.map((stored) => {
-                    const link = live.get(stored.id) ?? stored
+                    const current = live.get(stored.id)
+                    // The overview may be older than the page: only the same instance applies.
+                    const link =
+                      current?.worker_id === stored.worker_id && current.hash === stored.hash
+                        ? current
+                        : { ...stored, worker_name: workerNames.get(stored.worker_id) ?? '' }
                     return (
                       <li key={stored.id}>
                         <TorrentCard name={link.name} workerName={link.worker_name} torrent={link.torrent} link={link} onDone={refresh}>
@@ -419,6 +460,7 @@ export function GamePage() {
           edition={open.edition}
           onClose={close}
           onDone={(target) => {
+            if (!mounted.current) return
             close()
             if (target === game.id) void refresh()
             else navigate(`/jogos/${target}`)

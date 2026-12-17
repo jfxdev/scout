@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"html"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jfxdev/scout/internal/content"
 	"github.com/jfxdev/scout/internal/freshrss"
@@ -39,13 +41,23 @@ func (s *Service) Feeds(ctx context.Context) ([]Feed, error) {
 }
 
 // sameSource guards a stored association: a recreated FreshRSS account reuses
-// feed ids. The address may change on the same host, as FreshRSS follows
-// permanent redirects.
+// feed ids. Only differences a redirect of the same feed commonly introduces
+// (scheme, "www.", trailing slash) are accepted; after any other change of
+// address the operator links the feed again.
 func sameSource(stored, current string) bool {
-	a, errA := url.Parse(stored)
-	b, errB := url.Parse(current)
-	return errA == nil && errB == nil &&
-		strings.EqualFold(strings.TrimPrefix(a.Hostname(), "www."), strings.TrimPrefix(b.Hostname(), "www."))
+	normalize := func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return raw
+		}
+		port := u.Port()
+		if port == "80" || port == "443" {
+			port = ""
+		}
+		return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") + ":" + port +
+			strings.TrimSuffix(u.EscapedPath(), "/") + "?" + u.RawQuery
+	}
+	return normalize(stored) == normalize(current)
 }
 
 type feedLink struct {
@@ -66,7 +78,7 @@ func (s *Service) feedProfiles(ctx context.Context) (map[int64]feedLink, error) 
 }
 
 func validLabel(name string) error {
-	if len(name) > 100 || strings.ContainsAny(name, "/\n\r") {
+	if utf8.RuneCountInString(name) > 100 || strings.ContainsAny(name, "/\n\r") {
 		return ValidationError("categoria inválida: até 100 caracteres, sem barra")
 	}
 	return nil
@@ -101,12 +113,12 @@ func (s *Service) Subscribe(ctx context.Context, address, title, category string
 		if category != "" {
 			c = &category
 		}
-		if err := s.Feed.Edit(ctx, id, t, c); err != nil {
+		if err := s.editFeed(ctx, id, t, c); err != nil {
 			return id, err
 		}
 	}
 	// FreshRSS reuses no id while the account lives, but clear a stale link.
-	if _, err := s.DB.ExecContext(ctx, "DELETE FROM feed_profiles WHERE feed_id = ?", id); err != nil {
+	if err := s.unlinkFeed(ctx, id); err != nil {
 		return id, err
 	}
 	if profileID != 0 {
@@ -118,7 +130,7 @@ func (s *Service) Subscribe(ctx context.Context, address, title, category string
 func (s *Service) EditFeed(ctx context.Context, id int64, title, category *string) error {
 	if title != nil {
 		v := strings.TrimSpace(*title)
-		if v == "" || len(v) > 200 {
+		if v == "" || utf8.RuneCountInString(v) > 200 {
 			return ValidationError("informe um nome de até 200 caracteres")
 		}
 		title = &v
@@ -130,10 +142,47 @@ func (s *Service) EditFeed(ctx context.Context, id int64, title, category *strin
 		}
 		category = &v
 	}
-	if _, err := s.Feed.Feed(ctx, id); err != nil {
+	return s.editFeed(ctx, id, title, category)
+}
+
+// editFeed applies a change and reads it back: FreshRSS answers success even
+// when it ignores a rename or cannot create a category.
+func (s *Service) editFeed(ctx context.Context, id int64, title, category *string) error {
+	before, err := s.Feed.Feed(ctx, id)
+	if err != nil {
 		return err
 	}
-	return s.Feed.Edit(ctx, id, title, category)
+	if err := s.Feed.Edit(ctx, id, title, category); err != nil {
+		return err
+	}
+	after, err := s.Feed.Feed(ctx, id)
+	if err != nil {
+		return err
+	}
+	if (title != nil && ignored(*title, before.Title, after.Title)) ||
+		(category != nil && ignored(*category, before.Category, after.Category)) {
+		return &freshrss.RejectedError{Message: "o FreshRSS não aplicou a alteração de nome ou categoria"}
+	}
+	return nil
+}
+
+// ignored reports a requested change that left the stored value as it was.
+// FreshRSS rewrites some characters (escaping, "&" as its fullwidth form), so a
+// value that moved counts as applied even if it differs from the request.
+func ignored(want, before, after string) bool {
+	clean := func(v string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(html.UnescapeString(v), "＆", "&")), " ")
+	}
+	return before == after && clean(want) != clean(after)
+}
+
+// unlinkFeed waits for publication writes in progress, so that none is stored
+// after the association is gone.
+func (s *Service) unlinkFeed(ctx context.Context, id int64) error {
+	s.processing.Lock()
+	defer s.processing.Unlock()
+	_, err := s.DB.ExecContext(ctx, "DELETE FROM feed_profiles WHERE feed_id = ?", id)
+	return err
 }
 
 // Unsubscribe removes the subscription. Game pages and torrent links stay.
@@ -144,16 +193,14 @@ func (s *Service) Unsubscribe(ctx context.Context, id int64) error {
 	if err := s.Feed.Unsubscribe(ctx, id); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, "DELETE FROM feed_profiles WHERE feed_id = ?", id)
-	return err
+	return s.unlinkFeed(ctx, id)
 }
 
 // SetFeedProfile links a feed to a profile, or unlinks it with profile 0.
 // Pages already produced by a previous profile are kept in that profile.
 func (s *Service) SetFeedProfile(ctx context.Context, feedID, profileID int64) error {
 	if profileID == 0 {
-		_, err := s.DB.ExecContext(ctx, "DELETE FROM feed_profiles WHERE feed_id = ?", feedID)
-		return err
+		return s.unlinkFeed(ctx, feedID)
 	}
 	if _, err := s.Profile(ctx, profileID); err != nil {
 		return err
@@ -162,6 +209,8 @@ func (s *Service) SetFeedProfile(ctx context.Context, feedID, profileID int64) e
 	if err != nil {
 		return err
 	}
+	s.processing.Lock()
+	defer s.processing.Unlock()
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO feed_profiles(feed_id, feed_url, profile_id) VALUES (?, ?, ?)
 		ON CONFLICT(feed_id) DO UPDATE SET feed_url = excluded.feed_url, profile_id = excluded.profile_id`,
 		feedID, feed.URL, profileID)
@@ -175,6 +224,9 @@ type FeedItem struct {
 	Published *time.Time      `json:"published"`
 	Parsed    *content.Parsed `json:"parsed"`
 	GameID    int64           `json:"game_id"`
+	// PublicationID is the stored record matching this item, which may have
+	// been first read from another feed.
+	PublicationID int64 `json:"publication_id"`
 }
 
 type FeedItems struct {
@@ -212,15 +264,16 @@ func (s *Service) Items(ctx context.Context, feedID int64, continuation string) 
 		if out.Feed.ProfileID != 0 {
 			var parsed string
 			var game sql.NullInt64
-			err := s.DB.QueryRowContext(ctx, `SELECT p.parsed, e.game_id FROM publications p
+			var publication int64
+			err := s.DB.QueryRowContext(ctx, `SELECT p.id, p.parsed, e.game_id FROM publications p
 				LEFT JOIN editions e ON e.id = p.edition_id
 				WHERE p.profile_id = ? AND (p.item_id = ? OR (p.url <> '' AND p.url = ? AND p.title = ?))
 				ORDER BY p.item_id = ? DESC LIMIT 1`,
-				out.Feed.ProfileID, item.ID, view.URL, item.Title, item.ID).Scan(&parsed, &game)
+				out.Feed.ProfileID, item.ID, view.URL, item.Title, item.ID).Scan(&publication, &parsed, &game)
 			switch {
 			case err == nil:
 				p := unmarshalParsed(parsed)
-				view.Parsed, view.GameID = &p, game.Int64
+				view.Parsed, view.GameID, view.PublicationID = &p, game.Int64, publication
 			case !errors.Is(err, sql.ErrNoRows):
 				return out, err
 			}
@@ -252,22 +305,12 @@ func (s *Service) Sync(ctx context.Context, feedID int64) (SyncResult, error) {
 	if err != nil {
 		return res, err
 	}
-	s.processing.Lock()
-	defer s.processing.Unlock()
-	link, ok, err := s.feedProfile(ctx, feed)
-	if err != nil {
-		return res, err
-	}
-	if !ok {
-		return res, ValidationError("associe um perfil ao feed antes de processar")
-	}
-	profile, err := s.Profile(ctx, link)
-	if err != nil {
-		return res, err
-	}
-	interpreter, ok := content.Lookup(profile.Kind)
-	if !ok {
-		return res, ValidationError("tipo de conteúdo desconhecido")
+	unlinked := ValidationError("associe um perfil ao feed antes de processar")
+	if _, ok, err := s.feedProfile(ctx, feed); err != nil || !ok {
+		if err != nil {
+			return res, err
+		}
+		return res, unlinked
 	}
 	var items []freshrss.Item
 	continuation := ""
@@ -280,6 +323,25 @@ func (s *Service) Sync(ctx context.Context, feedID int64) (SyncResult, error) {
 		if continuation = next; next == "" {
 			break
 		}
+	}
+	// The association is read again under the lock: it may have changed while
+	// FreshRSS was answering.
+	s.processing.Lock()
+	defer s.processing.Unlock()
+	link, ok, err := s.feedProfile(ctx, feed)
+	if err != nil {
+		return res, err
+	}
+	if !ok {
+		return res, unlinked
+	}
+	profile, err := s.Profile(ctx, link)
+	if err != nil {
+		return res, err
+	}
+	interpreter, ok := content.Lookup(profile.Kind)
+	if !ok {
+		return res, ValidationError("tipo de conteúdo desconhecido")
 	}
 	// Oldest first, so that later publications join what earlier ones created.
 	for i := len(items) - 1; i >= 0; i-- {
@@ -395,7 +457,7 @@ func recognized(p content.Parsed) bool { return p.Status != content.StatusUnreco
 
 // CreatePage makes a game page for a publication that was not recognized, at
 // the operator's request.
-func (s *Service) CreatePage(ctx context.Context, feedID int64, itemID string) (int64, error) {
+func (s *Service) CreatePage(ctx context.Context, feedID, publicationID int64) (int64, error) {
 	feed, err := s.Feed.Feed(ctx, feedID)
 	if err != nil {
 		return 0, err
@@ -411,12 +473,11 @@ func (s *Service) CreatePage(ctx context.Context, feedID int64, itemID string) (
 		return 0, err
 	}
 	defer tx.Rollback()
-	var id int64
-	var edition, game sql.NullInt64
+	var game sql.NullInt64
 	var raw string
-	err = tx.QueryRowContext(ctx, `SELECT p.id, p.edition_id, e.game_id, p.parsed FROM publications p
-		LEFT JOIN editions e ON e.id = p.edition_id WHERE p.profile_id = ? AND p.item_id = ?`, profileID, itemID).
-		Scan(&id, &edition, &game, &raw)
+	err = tx.QueryRowContext(ctx, `SELECT e.game_id, p.parsed FROM publications p
+		LEFT JOIN editions e ON e.id = p.edition_id WHERE p.profile_id = ? AND p.id = ?`, profileID, publicationID).
+		Scan(&game, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	} else if err != nil {
@@ -429,7 +490,7 @@ func (s *Service) CreatePage(ctx context.Context, feedID int64, itemID string) (
 	if err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE publications SET edition_id = ? WHERE id = ?", e, id); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE publications SET edition_id = ? WHERE id = ?", e, publicationID); err != nil {
 		return 0, err
 	}
 	var gameID int64

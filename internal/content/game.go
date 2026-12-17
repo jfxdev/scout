@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jfxdev/scout/internal/torrentid"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -133,8 +134,11 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 		p.Images = slices.DeleteFunc(p.Images, func(s string) bool { return s == cover })
 	}
 	for _, link := range doc.links {
-		if strings.HasPrefix(link, "magnet:?") && len(link) <= 4096 && !slices.Contains(p.Magnets, link) && len(p.Magnets) < maxMagnets {
-			p.Magnets = append(p.Magnets, link)
+		// Only magnets the add endpoint would accept are offered.
+		if len(link) <= 4096 && !slices.Contains(p.Magnets, link) && len(p.Magnets) < maxMagnets {
+			if _, err := torrentid.Magnet(link); err == nil {
+				p.Magnets = append(p.Magnets, link)
+			}
 		}
 	}
 
@@ -189,12 +193,11 @@ func extract(cfg Config, doc document) (map[string]string, []string) {
 		switch {
 		case known && hasColon && strings.TrimSpace(value) != "":
 			value = strings.TrimSpace(value)
-			if field == "description" {
+			inDescription = field == "description"
+			if inDescription {
 				description = append(description, value)
-				inDescription = true
 			} else if fields[field] == "" {
 				fields[field] = value
-				inDescription = false
 			}
 			pending = ""
 		case known: // label alone: the value is what follows
@@ -282,14 +285,19 @@ func read(source string) document {
 		case atom.Td:
 			// A two column table is a list of label and value.
 			if prev := previousElement(n); prev != nil && (prev.DataAtom == atom.Th || prev.DataAtom == atom.Td) && len(doc.lines) > 0 {
-				last := &doc.lines[len(doc.lines)-1]
-				if !strings.Contains(last.text, ":") {
+				start := len(doc.lines)
+				if !strings.Contains(doc.lines[start-1].text, ":") {
 					for c := n.FirstChild; c != nil; c = c.NextSibling {
 						walk(c, depth+1)
 					}
-					value := strings.Join(strings.Fields(buf.String()), " ")
-					buf.Reset()
-					last.text += ": " + value
+					flush()
+					// Everything the cell holds is the value of the label.
+					var value []string
+					for _, l := range doc.lines[start:] {
+						value = append(value, l.text)
+					}
+					doc.lines = doc.lines[:start]
+					doc.lines[start-1].text += ": " + strings.Join(value, " ")
 					return
 				}
 			}
