@@ -160,7 +160,7 @@ const (
 )
 
 type fakeTorrent struct {
-	worker, hash, state string
+	worker, hash, state, category string
 }
 
 type fakeGardarr struct {
@@ -174,6 +174,8 @@ type fakeGardarr struct {
 	torrents      []*fakeTorrent
 	lastCategory  string
 	lastDirectory string
+	// categories is Gardarr's category registry; nil answers an error.
+	categories []string
 }
 
 func newGardarr(t *testing.T) (*fakeGardarr, *httptest.Server) {
@@ -183,13 +185,17 @@ func newGardarr(t *testing.T) (*fakeGardarr, *httptest.Server) {
 	return g, srv
 }
 
-func (g *fakeGardarr) add(worker, hash string) {
+func (g *fakeGardarr) add(worker, hash string) { g.addIn(worker, hash, "") }
+
+// addIn adds a torrent with a category, as qBittorrent does: a category is
+// free text and an unknown one is created.
+func (g *fakeGardarr) addIn(worker, hash, category string) {
 	for _, t := range g.torrents {
 		if t.worker == worker && t.hash == hash {
 			return
 		}
 	}
-	g.torrents = append(g.torrents, &fakeTorrent{worker: worker, hash: hash, state: "DOWNLOADING"})
+	g.torrents = append(g.torrents, &fakeTorrent{worker: worker, hash: hash, state: "DOWNLOADING", category: category})
 }
 
 func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -219,10 +225,20 @@ func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, t := range g.torrents {
 			if !g.workerDown[t.worker] {
 				tasks = append(tasks, map[string]any{"worker_id": t.worker, "hash": t.hash, "name": "torrent " + t.hash[:6],
-					"state": t.state, "progress": 42.5, "size": 1000})
+					"state": t.state, "progress": 42.5, "size": 1000, "category": t.category})
 			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"tasks": tasks, "errors": errs})
+	case r.URL.Path == "/v1/categories" && r.Method == http.MethodGet:
+		if g.categories == nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		list := []map[string]string{}
+		for i, name := range g.categories {
+			list = append(list, map[string]string{"id": fmt.Sprint(i), "name": name, "release_type": "game", "metadata_source": "tgdb"})
+		}
+		json.NewEncoder(w).Encode(list)
 	case len(parts) >= 4 && parts[1] == "worker" && parts[3] == "task":
 		worker := parts[2]
 		if len(parts) == 6 {
@@ -250,6 +266,7 @@ func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+			g.lastCategory = r.FormValue("category")
 			data, _ := io.ReadAll(file)
 			_, info, _ := strings.Cut(string(data), "4:info")
 			sum := sha1.Sum([]byte(info[:len(info)-1]))
@@ -264,7 +281,7 @@ func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			u, _ := url.Parse(body.Magnet)
 			hash = strings.ToLower(strings.TrimPrefix(u.Query().Get("xt"), "urn:btih:"))
 		}
-		g.add(worker, hash)
+		g.addIn(worker, hash, g.lastCategory)
 		if g.loseResponse {
 			w.WriteHeader(http.StatusBadGateway)
 			return

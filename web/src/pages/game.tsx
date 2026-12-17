@@ -175,7 +175,7 @@ function AddTorrent({
           <Field label="Ou arquivo .torrent" htmlFor="add-file">
             <Input id="add-file" type="file" accept=".torrent" onChange={(e) => change(() => setFile(e.target.files?.[0]))} />
           </Field>
-          <Field label="Categoria no Gardarr" htmlFor="add-category" hint="Opcional.">
+          <Field label="Categoria no Gardarr" htmlFor="add-category" hint="Opcional. A grafia já usada no worker ou no Gardarr é mantida.">
             <Input id="add-category" value={category} onChange={(e) => change(() => setCategory(e.target.value))} />
           </Field>
           <DialogFooter>

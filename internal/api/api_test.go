@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -478,5 +480,68 @@ func TestLinksSurviveOutagesAndReassign(t *testing.T) {
 	e.call(204, "DELETE", "/api/links/"+id(l.ID), nil, nil)
 	if o := e.overview(); len(o.Links) != 0 || len(o.Torrents) != 1 {
 		t.Fatal("unlinking must not touch the torrent")
+	}
+}
+
+func TestAddTorrentKeepsCategorySpelling(t *testing.T) {
+	e := setup(t)
+	_, lanterna := e.seed()
+	edition := lanterna.Editions[0].ID
+
+	var profiles []app.Profile
+	e.call(200, "GET", "/api/profiles", nil, &profiles)
+	if i := slices.IndexFunc(profiles, func(p app.Profile) bool { return p.Slug == "spoongirl" }); i < 0 || profiles[i].Config.TorrentCategory != "Games" {
+		t.Fatalf("SpoonGirl must suggest the games category: %+v", profiles)
+	}
+
+	// Production has both spellings: worker A uses "games", Gardarr registers "Games".
+	e.gardarr.categories = []string{"Games", "Filmes"}
+	e.gardarr.addIn(workerA, strings.Repeat("a", 40), "games")
+	e.gardarr.addIn(workerA, strings.Repeat("b", 40), "Filmes")
+	n := 0
+	send := func(worker, category string) string {
+		t.Helper()
+		n++
+		hash := fmt.Sprintf("%040x", 0xc0+n)
+		fields := map[string]string{"request_id": fmt.Sprintf("categoria-%d", n), "worker_id": worker, "category": category,
+			"magnet_uri": "magnet:?xt=urn:btih:" + hash}
+		if a := e.add(200, edition, fields, "", nil); a.Status != app.AttemptConfirmed {
+			t.Fatalf("%+v", a)
+		}
+		return e.gardarr.lastCategory
+	}
+	for _, tc := range []struct{ worker, category, want string }{
+		{workerA, "Games", "games"},   // the spelling the worker already uses
+		{workerB, "games", "Games"},   // nothing on the worker: Gardarr's spelling
+		{workerB, "GAMES", "Games"},   // now in use on worker B as well
+		{workerA, "jogos", "jogos"},   // unknown everywhere: as requested
+		{workerA, "filmes", "Filmes"}, // any category, not only games
+		{workerA, "", ""},
+	} {
+		if got := send(tc.worker, tc.category); got != tc.want {
+			t.Errorf("%s on %s: sent %q, want %q", tc.category, tc.worker, got, tc.want)
+		}
+	}
+
+	// Without the registry, the worker's torrents still decide.
+	e.gardarr.categories = nil
+	if got := send(workerA, "GAMES"); got != "games" {
+		t.Errorf("registry down: sent %q", got)
+	}
+	if got := send(workerB, "Jogos"); got != "Jogos" {
+		t.Errorf("registry down, unknown category: sent %q", got)
+	}
+
+	// A .torrent file follows the same rule.
+	file := []byte("d4:infod6:lengthi1e4:name5:teste12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee")
+	fields := map[string]string{"request_id": "categoria-arquivo", "worker_id": workerA, "category": "Games"}
+	if a := e.add(200, edition, fields, "teste.torrent", file); a.Status != app.AttemptConfirmed || e.gardarr.lastCategory != "games" {
+		t.Fatalf("%+v sent %q", a, e.gardarr.lastCategory)
+	}
+	// Existing torrents keep their categories.
+	for _, tt := range e.gardarr.torrents {
+		if tt.hash == strings.Repeat("a", 40) && tt.category != "games" {
+			t.Fatalf("existing torrent changed: %+v", tt)
+		}
 	}
 }
