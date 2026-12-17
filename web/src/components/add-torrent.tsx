@@ -79,7 +79,7 @@ function ChooseEdition({
           </legend>
           <RadioGroup value={choice} onValueChange={setChoice} aria-labelledby={legend} required>
             {game.editions.map((edition) => {
-              const blocked = editionBlocked(allowed, edition.magnets.length)
+              const blocked = editionBlocked(allowed, edition.magnets.length + edition.torrent_urls.length)
               const links = `${edition.links.length} ${edition.links.length === 1 ? 'torrent vinculado' : 'torrents vinculados'}`
               return (
                 <Choice
@@ -127,12 +127,13 @@ function AddForm({
   onClose: () => void
   onDone: () => Promise<unknown>
 }) {
-  const sources = editionSources(allowed, edition.magnets.length)
+  const sources = editionSources(allowed, edition.magnets.length + edition.torrent_urls.length)
   const workers = overview.workers.filter((w) => w.status === 'ACTIVE' && !overview.unavailable_workers.includes(w.id))
   const [worker, setWorker] = useState('')
   const [source, setSource] = useState<TorrentSource | undefined>(sources[0])
-  // A single magnet is the publication's only link: there is nothing to choose.
-  const [magnet, setMagnet] = useState(edition.magnets.length === 1 ? edition.magnets[0] : '')
+  // A single publication link needs no choice.
+  const publicationLinks = [...edition.magnets, ...edition.torrent_urls]
+  const [magnet, setMagnet] = useState(publicationLinks.length === 1 ? publicationLinks[0] : '')
   const [file, setFile] = useState<File>()
   const [category, setCategory] = useState(profile.config.torrent_category ?? '')
   // One id per intent: repeating the same submission never adds twice.
@@ -155,7 +156,7 @@ function AddForm({
     form.set('category', category)
     form.set('tags', profile.config.torrent_tags?.join(',') ?? '')
     if (source === 'file' && file) form.set('torrent', file)
-    else form.set('magnet_uri', magnet)
+    else form.set(magnet.startsWith('magnet:') ? 'magnet_uri' : 'torrent_url', magnet)
     setBusy(true)
     const ok = await act(async () => {
       const attempt = await request<Attempt>('POST', `/api/editions/${edition.id}/torrents`, form)
@@ -193,7 +194,7 @@ function AddForm({
       {!overview.available && <Failure title="Gardarr indisponível" message={overview.error} />}
       {sources.length === 0 ? (
         <Alert>
-          <AlertDescription>{editionBlocked(allowed, edition.magnets.length)} Ajuste as origens no perfil.</AlertDescription>
+          <AlertDescription>{editionBlocked(allowed, edition.magnets.length + edition.torrent_urls.length)} Ajuste as origens no perfil.</AlertDescription>
         </Alert>
       ) : (
         <form className="grid gap-4" onSubmit={submit}>
@@ -226,19 +227,19 @@ function AddForm({
           )}
 
           {source === 'publication' &&
-            (edition.magnets.length === 1 ? (
+            (publicationLinks.length === 1 ? (
               <div className="grid gap-1.5">
-                <p className="text-sm font-medium">Magnet da publicação</p>
-                <p className="rounded-lg border bg-muted/50 p-3 text-sm [overflow-wrap:anywhere]">{magnetLabel(edition.magnets[0])}</p>
+                <p className="text-sm font-medium">Link da publicação</p>
+                <p className="rounded-lg border bg-muted/50 p-3 text-sm [overflow-wrap:anywhere]">{publicationLinks[0].startsWith('magnet:') ? magnetLabel(publicationLinks[0]) : publicationLinks[0]}</p>
               </div>
             ) : (
               <fieldset className="grid gap-2">
                 <legend id={`${ids}-magnet`} className="mb-2 text-sm font-medium">
-                  Magnet da publicação
+                  Link da publicação
                 </legend>
                 <RadioGroup value={magnet} onValueChange={(value) => change(() => setMagnet(value))} aria-labelledby={`${ids}-magnet`}>
-                  {edition.magnets.map((found, index) => (
-                    <Choice key={found} id={`${ids}-magnet-${index}`} value={found} label={magnetLabel(found)} />
+                  {publicationLinks.map((found, index) => (
+                    <Choice key={found} id={`${ids}-magnet-${index}`} value={found} label={found.startsWith('magnet:') ? magnetLabel(found) : found} />
                   ))}
                 </RadioGroup>
               </fieldset>

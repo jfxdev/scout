@@ -28,7 +28,7 @@ describe('editionSources', () => {
   })
 
   it('explains an edition without any source', () => {
-    expect(editionBlocked(['publication'], 0)).toBe('A publicação não tem magnet.')
+    expect(editionBlocked(['publication'], 0)).toBe('A publicação não tem link de torrent.')
     expect(editionBlocked([], 3)).toBe('O perfil não permite nenhuma origem.')
     expect(editionBlocked(['publication'], 1)).toBe('')
     expect(editionBlocked(['file'], 0)).toBe('')
@@ -41,8 +41,8 @@ describe('pageBlocked', () => {
   })
 
   it('disables the shortcut when no edition can offer an allowed source', () => {
-    expect(pageBlocked(['publication'], 1, 0)).toBe('A publicação não tem magnet.')
-    expect(pageBlocked(['publication'], 3, 0)).toBe('As publicações não têm magnet.')
+    expect(pageBlocked(['publication'], 1, 0)).toBe('A publicação não tem link de torrent.')
+    expect(pageBlocked(['publication'], 3, 0)).toBe('As publicações não têm links de torrent.')
     expect(pageBlocked([], 1, 1)).toBe('O perfil não permite nenhuma origem.')
   })
 

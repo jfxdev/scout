@@ -73,6 +73,7 @@ type Parsed struct {
 	Year        int      `json:"year"`
 	Images      []string `json:"images"`
 	Magnets     []string `json:"magnets"`
+	TorrentURLs []string `json:"torrent_urls"`
 	Missing     []string `json:"missing"`
 	Status      string   `json:"status"`
 }

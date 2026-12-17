@@ -315,7 +315,7 @@ function GameView({ id }: { id: string }) {
                   <Link2 aria-hidden />
                   Vincular existente
                 </Button>
-                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data || !profile || !!editionBlocked(profileSources(profile), edition.magnets.length)} title={profile ? editionBlocked(profileSources(profile), edition.magnets.length) : "Lendo perfil"}>
+                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data || !profile || !!editionBlocked(profileSources(profile), edition.magnets.length + edition.torrent_urls.length)} title={profile ? editionBlocked(profileSources(profile), edition.magnets.length + edition.torrent_urls.length) : "Lendo perfil"}>
                   <Plus aria-hidden />
                   Adicionar torrent
                 </Button>

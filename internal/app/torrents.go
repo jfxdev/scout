@@ -245,14 +245,15 @@ func (s *Service) Unlink(ctx context.Context, linkID int64) error {
 // AddRequest is an explicit request to add a torrent for an edition.
 type AddRequest struct {
 	// RequestID identifies the operator's intent across retries.
-	RequestID string
-	EditionID int64
-	WorkerID  string
-	Magnet    string
-	FileName  string
-	File      []byte
-	Category  string
-	Tags      []string
+	RequestID  string
+	EditionID  int64
+	WorkerID   string
+	Magnet     string
+	TorrentURL string
+	FileName   string
+	File       []byte
+	Category   string
+	Tags       []string
 }
 
 type Attempt struct {
@@ -321,6 +322,23 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	if r.WorkerID == "" {
 		return a, ValidationError("escolha um worker")
 	}
+	if r.TorrentURL != "" {
+		if r.Magnet != "" || len(r.File) > 0 {
+			return a, ValidationError("informe apenas uma origem")
+		}
+		if err := s.checkSource(ctx, r.EditionID, r.TorrentURL); err != nil {
+			return a, err
+		}
+		data, err := fetchTorrent(ctx, r.TorrentURL)
+		if err != nil {
+			return a, ValidationError("não foi possível ler o arquivo da publicação: " + err.Error())
+		}
+		r.File, r.FileName = data, "publicacao.torrent"
+	} else {
+		if err := s.checkSource(ctx, r.EditionID, r.Magnet); err != nil {
+			return a, err
+		}
+	}
 	var hashes []string
 	var err error
 	switch {
@@ -341,10 +359,6 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	if err != nil {
 		return a, ValidationError(err.Error())
 	}
-	if err := s.checkSource(ctx, r.EditionID, r.Magnet); err != nil {
-		return a, err
-	}
-
 	// A request must reach a definite record even if the browser gives up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
@@ -422,10 +436,8 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	return a, s.finish(ctx, &a, AttemptUnknown, uncertain)
 }
 
-// checkSource refuses a torrent from a source the profile of the edition does
-// not allow. A magnet counts as coming from the publication only when one of
-// the publications of the edition carries it, exactly as stored; an empty
-// magnet means an uploaded file.
+// checkSource only accepts publication links stored for this edition, or a
+// personal file when enabled. An empty link denotes a personal file.
 func (s *Service) checkSource(ctx context.Context, editionID int64, magnet string) error {
 	var raw string
 	err := s.DB.QueryRowContext(ctx, `SELECT p.config FROM editions e JOIN games g ON g.id = e.game_id
@@ -457,11 +469,12 @@ func (s *Service) checkSource(ctx context.Context, editionID int64, magnet strin
 		return err
 	}
 	for _, p := range parsed {
-		if slices.Contains(unmarshalParsed(p).Magnets, magnet) {
+		parsed := unmarshalParsed(p)
+		if slices.Contains(parsed.Magnets, magnet) || slices.Contains(parsed.TorrentURLs, magnet) {
 			return nil
 		}
 	}
-	return ValidationError("o link magnet não está nas publicações desta edição")
+	return ValidationError("o link não está nas publicações desta edição")
 }
 
 // Reconcile checks an uncertain addition again. It never sends anything.

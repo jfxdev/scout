@@ -150,7 +150,7 @@ fora do ar, o vínculo é mantido e exibido como indisponível. Se o torrent mud
 de instância, reatribua o vínculo na ficha.
 
 **Origens de torrent.** No editor do perfil escolha pelo menos uma origem:
-links magnet das publicações da edição e/ou arquivo `.torrent` pessoal. O
+magnets e links HTTP(S) de arquivos `.torrent` das publicações da edição e/ou arquivo `.torrent` pessoal. Links anteriormente processados aparecem após reprocessar o feed. O Scout consulta o endereço sem credenciais, bloqueia destinos internos em cada resolução e redirecionamento e limita o arquivo a 5 MB. O
 SpoonGirl começa com apenas links da publicação e categoria `Games`; perfis
 antigos sem essa opção mantêm ambas as origens. O servidor também valida a
 origem e não aceita magnet colado que não pertença à edição. Adicione pela

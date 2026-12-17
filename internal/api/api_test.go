@@ -435,6 +435,8 @@ func TestTorrentSources(t *testing.T) {
 	add(400, windows.ID, "origem-2", magnetA+"&tr=http://tracker.example.invalid/announce", nil)
 	add(400, linux.ID, "origem-3", magnetA, nil)
 	add(400, windows.ID, "origem-4", "", file)
+	// An HTTP link not stored for the edition is rejected before any network access.
+	e.add(400, windows.ID, map[string]string{"request_id": "origem-url", "worker_id": workerA, "torrent_url": "https://example.invalid/a.torrent"}, "", nil)
 	if e.gardarr.additions != 0 {
 		t.Fatal("a refused source reached Gardarr")
 	}

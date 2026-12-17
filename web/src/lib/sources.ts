@@ -12,7 +12,7 @@ export const sourceLabel: Record<TorrentSource, string> = {
 }
 
 export const sourceHint: Record<TorrentSource, string> = {
-  publication: 'Magnets encontrados na publicação de origem da edição.',
+  publication: 'Magnets e arquivos .torrent encontrados na publicação de origem da edição.',
   file: 'Envio de um arquivo .torrent próprio.',
 }
 
@@ -32,7 +32,7 @@ export function editionSources(allowed: TorrentSource[], magnets: number): Torre
 // editionBlocked explains why nothing can be added to an edition, or is empty.
 export function editionBlocked(allowed: TorrentSource[], magnets: number): string {
   if (allowed.length === 0) return 'O perfil não permite nenhuma origem.'
-  if (editionSources(allowed, magnets).length === 0) return 'A publicação não tem magnet.'
+  if (editionSources(allowed, magnets).length === 0) return 'A publicação não tem link de torrent.'
   return ''
 }
 
@@ -40,7 +40,7 @@ export function editionBlocked(allowed: TorrentSource[], magnets: number): strin
 export function pageBlocked(allowed: TorrentSource[], editions: number, magnetEditions: number): string {
   if (editions === 0) return 'Ficha sem edição.'
   if (allowed.length === 0) return 'O perfil não permite nenhuma origem.'
-  if (!allowed.includes('file') && magnetEditions === 0) return editions === 1 ? 'A publicação não tem magnet.' : 'As publicações não têm magnet.'
+  if (!allowed.includes('file') && magnetEditions === 0) return editions === 1 ? 'A publicação não tem link de torrent.' : 'As publicações não têm links de torrent.'
   return ''
 }
 

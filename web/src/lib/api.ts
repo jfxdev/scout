@@ -62,7 +62,7 @@ export type GameSummary = {
   genres: string[]
   platforms: string[]
   editions: number
-  // Editions whose publications carry a magnet.
+  // Editions with a publication magnet or torrent URL.
   magnet_editions: number
   torrents: number
   incomplete: boolean
@@ -123,6 +123,7 @@ export type Edition = {
   version: string
   size: string
   magnets: string[]
+  torrent_urls: string[]
   missing: string[]
   sources: Source[]
   links: Link[]

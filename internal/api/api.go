@@ -581,7 +581,7 @@ func (s *server) addTorrent(w http.ResponseWriter, r *http.Request) (any, error)
 	defer r.MultipartForm.RemoveAll()
 	request := app.AddRequest{
 		RequestID: r.FormValue("request_id"), EditionID: id, WorkerID: r.FormValue("worker_id"),
-		Magnet: r.FormValue("magnet_uri"), Category: strings.TrimSpace(r.FormValue("category")), Tags: []string{},
+		Magnet: r.FormValue("magnet_uri"), TorrentURL: r.FormValue("torrent_url"), Category: strings.TrimSpace(r.FormValue("category")), Tags: []string{},
 	}
 	for _, tag := range strings.Split(r.FormValue("tags"), ",") {
 		if tag = strings.TrimSpace(tag); tag != "" {

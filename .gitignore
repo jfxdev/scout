@@ -12,3 +12,6 @@ node_modules/
 *.db-wal
 /e2e/.state/
 __pycache__/
+
+/web/test-results/
+/web/playwright-report/
