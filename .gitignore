@@ -1,0 +1,13 @@
+# build output
+/scout
+/web/dist/
+node_modules/
+# local configuration and data
+.env
+*.env
+!*.env.example
+/data/
+*.db
+*.db-shm
+*.db-wal
+/e2e/.state/
