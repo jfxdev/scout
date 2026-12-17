@@ -1,5 +1,5 @@
 import { Download, LogOut, Radar, Rss, Shapes } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -41,14 +41,22 @@ export default function App() {
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
 
+  // Counts session changes, so a slow session read cannot undo a newer login.
+  const version = useRef(0)
+
   const signedIn = useCallback((next: Session) => {
+    version.current++
     configureSession(next.csrf, () => setSession((current) => current && { ...current, authenticated: false }))
     setSession(next)
   }, [])
 
   const load = useCallback(() => {
     setError('')
-    request<Session>('GET', '/api/auth/session').then(signedIn, (failure: Error) => setError(failure.message))
+    const mine = ++version.current
+    request<Session>('GET', '/api/auth/session').then(
+      (next) => mine === version.current && signedIn(next),
+      (failure: Error) => mine === version.current && setError(failure.message),
+    )
   }, [signedIn])
   useEffect(load, [load])
 

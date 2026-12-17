@@ -191,7 +191,8 @@ function AddTorrent({
 
 function MoveEdition({ game, edition, onClose, onDone }: { game: Game; edition: Edition; onClose: () => void; onDone: (game: number) => void }) {
   const games = useLoad<GameSummary[]>(`/api/profiles/${game.profile_id}/games`)
-  const [target, setTarget] = useState('0')
+  // Nothing is preselected: a split must be chosen, not fallen into.
+  const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const moving = useRef(false)
   async function move() {
@@ -214,8 +215,10 @@ function MoveEdition({ game, edition, onClose, onDone }: { game: Game; edition: 
           <DialogTitle>Mover edição</DialogTitle>
           <DialogDescription>Publicações e torrents acompanham a edição. Use para separar ou juntar jogos.</DialogDescription>
         </DialogHeader>
+        {games.error && <Failure title="Não foi possível listar as fichas" message={games.error} retry={games.reload} />}
         <Field label="Destino" htmlFor="move-target">
           <NativeSelect id="move-target" className="w-full" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)}>
+            <NativeSelectOption value="">Escolha o destino</NativeSelectOption>
             <NativeSelectOption value="0">Nova ficha separada</NativeSelectOption>
             {games.data
               ?.filter((g) => g.id !== game.id)
@@ -227,12 +230,52 @@ function MoveEdition({ game, edition, onClose, onDone }: { game: Game; edition: 
           </NativeSelect>
         </Field>
         <DialogFooter>
-          <Button disabled={busy} onClick={() => void move()}>
+          <Button disabled={busy || !target} onClick={() => void move()}>
             Mover
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function AttemptAlert({ attempt, workerName, refresh }: { attempt: Attempt; workerName: string; refresh: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  async function run(work: () => Promise<unknown>) {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    await act(work)
+    await refresh()
+    running.current = false
+    setBusy(false)
+  }
+  return (
+    <Alert>
+      <AlertTitle>Adição sem confirmação em {workerName}</AlertTitle>
+      <AlertDescription>
+        {attempt.message}
+        <div className="mt-2 flex gap-2">
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const checked = await request<Attempt>('POST', `/api/attempts/${attempt.request_id}/check`)
+                if (checked.status === 'confirmed') toast.success('Torrent encontrado e vinculado.')
+                else toast.warning(checked.message)
+              })
+            }
+          >
+            Verificar novamente
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => request('DELETE', `/api/attempts/${attempt.request_id}`))}>
+            Dispensar aviso
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -280,6 +323,11 @@ function GameView({ id }: { id: string }) {
       <RouterLink to={`/perfis/${game.profile_id}`} className="text-sm text-muted-foreground hover:text-foreground">
         ← {profile?.name ?? 'Perfil'}
       </RouterLink>
+      <div className="mt-3 empty:hidden">
+        {page.error && <Failure title="A ficha pode estar desatualizada" message={page.error} retry={page.reload} />}
+        {overview.error && <Failure title="Não foi possível ler os torrents" message={overview.error} retry={overview.reload} />}
+        {profiles.error && <Failure title="Não foi possível ler o perfil" message={profiles.error} retry={profiles.reload} />}
+      </div>
       <div className="mt-3 grid gap-6 md:grid-cols-[16rem_1fr]">
         <Picture src={game.cover} alt={`Capa de ${game.title}`} className="mx-auto aspect-[3/4] w-48 rounded-xl border md:w-full" />
         <div className="min-w-0">
@@ -340,37 +388,12 @@ function GameView({ id }: { id: string }) {
               {attempts
                 .filter((a) => a.edition_id === edition.id)
                 .map((attempt) => (
-                  <Alert key={attempt.request_id}>
-                    <AlertTitle>Adição sem confirmação em {workerNames.get(attempt.worker_id) ?? 'um worker'}</AlertTitle>
-                    <AlertDescription>
-                      {attempt.message}
-                      <div className="mt-2 flex gap-2">
-                        <Button
-                          size="sm"
-                          onClick={async () => {
-                            await act(async () => {
-                              const checked = await request<Attempt>('POST', `/api/attempts/${attempt.request_id}/check`)
-                              if (checked.status === 'confirmed') toast.success('Torrent encontrado e vinculado.')
-                              else toast.warning(checked.message)
-                            })
-                            await refresh()
-                          }}
-                        >
-                          Verificar novamente
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={async () => {
-                            await act(() => request('DELETE', `/api/attempts/${attempt.request_id}`))
-                            await refresh()
-                          }}
-                        >
-                          Dispensar aviso
-                        </Button>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
+                  <AttemptAlert
+                    key={attempt.request_id}
+                    attempt={attempt}
+                    workerName={workerNames.get(attempt.worker_id) ?? 'um worker'}
+                    refresh={refresh}
+                  />
                 ))}
 
               <div>
@@ -407,7 +430,7 @@ function GameView({ id }: { id: string }) {
                   <Link2 aria-hidden />
                   Vincular existente
                 </Button>
-                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data}>
+                <Button onClick={() => setOpen({ kind: 'add', edition })} disabled={!overview.data || !profiles.data}>
                   <Plus aria-hidden />
                   Adicionar torrent
                 </Button>

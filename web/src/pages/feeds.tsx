@@ -108,13 +108,17 @@ export function FeedsPage() {
   const [editing, setEditing] = useState<Feed | 'new'>()
   const [removing, setRemoving] = useState<Feed>()
   const [changing, setChanging] = useState<{ feed: Feed; profile: number }>()
+  const [assigning, setAssigning] = useState<ReadonlySet<number>>(new Set())
 
+  // One assignment per feed at a time: the last choice shown is the one saved.
   async function assign(feed: Feed, profile: number) {
+    setAssigning((current) => new Set(current).add(feed.id))
     const ok = await act(() => request('PUT', `/api/feeds/${feed.id}/profile`, { profile_id: profile }), 'Associação salva')
     await feeds.reload()
     if (ok && profile) {
       await act(() => request('POST', `/api/feeds/${feed.id}/process`), 'Publicações processadas')
     }
+    setAssigning((current) => new Set([...current].filter((id) => id !== feed.id)))
   }
 
   const names = new Map(profiles.data?.map((p) => [p.id, p.name]))
@@ -129,6 +133,7 @@ export function FeedsPage() {
       </PageHeader>
 
       {feeds.error && <Failure title="Não foi possível ler os feeds" message={feeds.error} retry={feeds.reload} />}
+      {profiles.error && <Failure title="Não foi possível ler os perfis" message={profiles.error} retry={profiles.reload} />}
       {!feeds.data && !feeds.error && <Loading />}
       {feeds.data?.feeds.length === 0 && <Empty>Nenhum feed cadastrado.</Empty>}
 
@@ -148,7 +153,7 @@ export function FeedsPage() {
                   aria-label={`Perfil de ${feed.title}`}
                   className="w-full md:w-48"
                   value={feed.profile_id}
-                  disabled={!profiles.data}
+                  disabled={!profiles.data || assigning.has(feed.id)}
                   onChange={(e) => {
                     const profile = Number(e.target.value)
                     // Changing an existing association is confirmed first.

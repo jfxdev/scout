@@ -148,8 +148,9 @@ def main():
     compose("up", "-d", "feed", "freshrss", "qbittorrent", "gardarr")
 
     ENV["E2E_FRESHRSS_PASSWORD"] = secrets.token_urlsafe(18)
-    wait("FreshRSS", lambda: compose("exec", "-T", "freshrss", "php", "-r", "exit(0);") == "")
-    time.sleep(3)
+    # Apache starts only after the entrypoint has prepared the data directory.
+    wait("FreshRSS", lambda: compose("exec", "-T", "freshrss", "php", "-r",
+                                     "echo @fsockopen('127.0.0.1', 80) ? 'up' : '';") == "up")
     compose("exec", "-T", "-u", "www-data", "freshrss", "sh", "-c",
             "cd /var/www/FreshRSS && ./cli/do-install.php --default-user operador --auth-type form --db-type sqlite "
             "--api-enabled && ./cli/create-user.php --user operador --password \"$1\" --api-password \"$1\" --no-default-feeds",

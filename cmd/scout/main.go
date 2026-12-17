@@ -144,7 +144,7 @@ func hashPassword() error {
 	}
 	password := scanner.Text()
 	if len(password) < 12 || len(password) > 72 {
-		return errors.New("the password must have 12 to 72 characters")
+		return errors.New("the password must have 12 to 72 bytes (accented letters count as two)")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {

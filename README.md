@@ -42,7 +42,7 @@ configuração. O navegador nunca recebe credenciais dessas integrações.
      verificados pelo provedor são aceitos).
    - `password`: senha única de operador. Gere o hash com
      `docker run --rm -i ghcr.io/jfxdev/scout:vX.Y.Z hash-password` (a senha, de
-     12 a 72 caracteres, é lida da entrada padrão).
+     12 a 72 bytes — letras acentuadas contam como dois —, é lida da entrada padrão).
 3. **FreshRSS** com a API habilitada e uma **senha de API** definida para a conta
    (Perfil → Gerenciamento da API). Não é a senha de login.
 4. **Gardarr**: um token de API próprio para o Scout, com permissão de escrita.
@@ -115,8 +115,10 @@ jogo, edição, publicação de origem e torrent. Uma ficha pode ter várias edi
 - Trocar o perfil de um feed vale para as próximas leituras; fichas já criadas
   permanecem. Remover a inscrição também não apaga fichas nem vínculos.
 - O HTML do feed é reduzido a texto e campos estruturados; somente URLs `http`,
-  `https` e magnet válidas chegam à interface, e endereços de redes internas são
-  descartados. Imagens são carregadas pelo navegador direto da origem.
+  `https` e magnet válidas chegam à interface. Endereços IP internos e nomes
+  claramente locais (`localhost`, `.local`, `.internal` e afins) são
+  descartados, mas o Scout não resolve DNS: um domínio público apontado para a
+  rede interna passa. Imagens são carregadas pelo navegador direto da origem.
 
 **Torrents.** Cada instância é identificada por worker e info-hash. Repetir um
 envio não duplica a adição; quando a resposta do Gardarr é incerta, o Scout
@@ -154,7 +156,7 @@ Testes:
 
 ```sh
 go vet ./... && go test -race ./...
-cd web && npm run lint && npm test && npm run build
+(cd web && npm run lint && npm test && npm run build)
 docker build -t scout:dev . && python3 e2e/run.py   # ver e2e/README.md
 ```
 

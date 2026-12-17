@@ -1,5 +1,5 @@
 import { Pencil, Plus } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -34,6 +34,9 @@ function ProfileDialog({
     Object.fromEntries(Object.entries(current?.config.label_aliases ?? {}).map(([field, names]) => [field, names.join(', ')])),
   )
   const fields = interpreters.find((i) => i.kind === kind)?.fields ?? []
+  const [busy, setBusy] = useState(false)
+  // Set before the next render, so a double click cannot save twice.
+  const saving = useRef(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -47,6 +50,9 @@ function ProfileDialog({
       kind,
       config: { default_platform: platform.trim(), torrent_category: category.trim(), torrent_tags: splitList(tags), label_aliases: labels },
     }
+    if (saving.current) return
+    saving.current = true
+    setBusy(true)
     const ok = await act(
       () => (current ? request('PATCH', `/api/profiles/${current.id}`, body) : request('POST', '/api/profiles', body)),
       'Perfil salvo',
@@ -54,7 +60,10 @@ function ProfileDialog({
     if (ok) {
       await onSaved()
       onClose()
+      return
     }
+    saving.current = false
+    setBusy(false)
   }
 
   return (
@@ -98,7 +107,9 @@ function ProfileDialog({
             </div>
           </details>
           <DialogFooter>
-            <Button type="submit">Salvar</Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Salvando…' : 'Salvar'}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -119,6 +130,9 @@ export function ProfilesPage() {
         </Button>
       </PageHeader>
       {profiles.error && <Failure title="Não foi possível ler os perfis" message={profiles.error} retry={profiles.reload} />}
+      {interpreters.error && (
+        <Failure title="Não foi possível ler os tipos de conteúdo" message={interpreters.error} retry={interpreters.reload} />
+      )}
       {!profiles.data && !profiles.error && <Loading />}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {profiles.data?.map((profile) => (

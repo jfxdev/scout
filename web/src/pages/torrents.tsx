@@ -25,12 +25,15 @@ export function TorrentsPage() {
   )
   const workers = new Map(all.map((row) => [row.workerId, row.workerName || row.workerId]))
   for (const w of overview.data?.workers ?? []) workers.set(w.id, w.name)
-  const states = [...new Set(all.map((row) => stateLabel(row.state)))].sort()
+  // A filter in use stays listed after its last torrent changes, so it remains visible.
+  if (worker && !workers.has(worker)) workers.set(worker, worker)
+  const states = [...new Set([...all.map((row) => stateLabel(row.state)), ...(state ? [state] : [])])].sort()
 
   return (
     <>
       <PageHeader title="Torrents" subtitle="Instâncias no Gardarr e as fichas às quais estão vinculadas." />
       {overview.error && <Failure title="Não foi possível ler os torrents" message={overview.error} retry={overview.reload} />}
+      {profiles.error && <Failure title="Não foi possível ler os perfis" message={profiles.error} retry={profiles.reload} />}
       {!overview.data && !overview.error && <Loading />}
       {overview.data && !overview.data.available && (
         <Failure
