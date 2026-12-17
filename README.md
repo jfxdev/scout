@@ -4,6 +4,9 @@ Interface própria sobre o [FreshRSS](https://freshrss.org) e o
 [Gardarr](https://github.com/jfxdev/gardarr): assine feeds, aplique um **perfil**
 que transforma publicações em fichas e acompanhe os torrents vinculados a elas.
 
+- **Fichas** — página inicial: a grade de fichas, com uma aba por perfil. Cada
+  aba tem endereço próprio (`/?perfil=<slug>`); sem perfil no endereço, abre a
+  última aba vista no navegador ou, na falta dela, a primeira.
 - **Feeds** — o FreshRSS continua responsável por coleta e assinaturas; o Scout
   lista, cadastra, renomeia, categoriza e remove inscrições pela API Google
   Reader e guarda qual perfil cada feed usa.
@@ -14,6 +17,8 @@ que transforma publicações em fichas e acompanhe os torrents vinculados a elas
 
 Associar um feed a um perfil nunca inicia download: toda adição é um ato
 explícito do operador.
+
+![Fichas por perfil](docs/screenshots/desktop-home.png)
 
 ![Ficha de jogo](docs/screenshots/desktop-ficha.png)
 

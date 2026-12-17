@@ -14,6 +14,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import secrets
 import shutil
 import struct
@@ -239,6 +240,15 @@ def main():
     check(any(e["magnets"] for e in lanterna["editions"]), "magnet link lost in FreshRSS")
     raw = json.dumps(scout.call("GET", f"/api/feeds/{feed}/items"))
     check("<script" not in raw and "javascript:" not in raw, "active content reached the API")
+
+    step("home page: one tab per profile, addressed by its slug")
+    scout.call("POST", "/api/profiles", {"name": "Clássicos de teste", "kind": "game"})
+    profiles = scout.call("GET", "/api/profiles")
+    slugs = [p["slug"] for p in profiles]
+    check(len(set(slugs)) == len(slugs) and all(re.fullmatch(r"[a-z0-9-]+", s) for s in slugs), slugs)
+    for path in ("/", f"/?perfil={profile['slug']}", f"/perfis/{profile['id']}", "/feeds"):
+        status, page = scout.send("GET", path)
+        check(status == 200 and isinstance(page, str) and '<div id="root">' in page, f"{path}: {status}")
 
     overview = scout.call("GET", "/api/torrents")
     check(overview["available"] and overview["torrents"] == [], f"feeds must not download: {overview}")
