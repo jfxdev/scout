@@ -102,6 +102,12 @@ INSERT INTO profiles(slug, name, kind, config) VALUES ('spoongirl', 'SpoonGirl',
 UPDATE profiles SET config = json_set(config, '$.torrent_category', 'Games')
 WHERE slug = 'spoongirl' AND json_valid(config)
   AND COALESCE(json_extract(config, '$.torrent_category'), '') = '';
+`, `
+-- SpoonGirl adds torrents only from the magnets of its publications, unless
+-- the operator already chose. Profiles without the setting allow every source.
+UPDATE profiles SET config = json_set(config, '$.torrent_sources', json('["publication"]'))
+WHERE slug = 'spoongirl' AND json_valid(config)
+  AND json_type(config, '$.torrent_sources') IS NULL;
 `}
 
 // Open opens the database in dir and brings it to the current version.

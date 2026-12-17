@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { AddTorrentShortcut } from '@/components/add-torrent'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,8 +33,8 @@ function Games({ profile, query }: { profile: Profile; query: string }) {
       )}
       <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {games.data?.map((game) => (
-          <li key={game.id}>
-            <Link to={`/jogos/${game.id}`} className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card focus-visible:ring-3 focus-visible:ring-ring/50">
+          <li key={game.id} className="flex flex-col overflow-hidden rounded-xl border bg-card">
+            <Link to={`/jogos/${game.id}`} className="group flex flex-1 flex-col overflow-hidden rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50">
               <Picture src={game.cover} alt={`Capa de ${game.title}`} className="aspect-[3/4] w-full transition-opacity group-hover:opacity-90" />
               <div className="flex flex-1 flex-col gap-1 p-3">
                 <h2 className="leading-snug font-semibold break-words">{game.title}</h2>
@@ -45,6 +46,7 @@ function Games({ profile, query }: { profile: Profile; query: string }) {
                 </div>
               </div>
             </Link>
+            <AddTorrentShortcut className="px-3 pb-3" gameId={game.id} title={game.title} profile={profile} editions={game.editions} magnetEditions={game.magnet_editions} onDone={games.reload} />
           </li>
         ))}
       </ul>

@@ -2,11 +2,12 @@ import { ExternalLink, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { AddTorrentShortcut } from '@/components/add-torrent'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { act, Empty, Failure, Loading, PageHeader, Picture } from '@/components/common'
-import { request, type FeedItem, type FeedItems, type SyncResult } from '@/lib/api'
+import { request, type FeedItem, type FeedItems, type SyncResult, type Profile } from '@/lib/api'
 import { fieldList, formatDate } from '@/lib/format'
 import { useLoad } from '@/lib/use-load'
 
@@ -23,6 +24,7 @@ export function FeedPage() {
   const continuation = pages[pages.length - 1]
   const path = `/api/feeds/${id}/items${continuation ? `?continuation=${continuation}` : ''}`
   const { data, error, reload } = useLoad<FeedItems>(path)
+  const profiles = useLoad<Profile[]>('/api/profiles')
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
 
@@ -78,9 +80,12 @@ export function FeedPage() {
                     </Button>
                   )}
                   {item.game_id ? (
+                    <>
+                    <AddTorrentShortcut gameId={item.game_id} title={item.title} profile={profiles.data?.find((p) => p.id === data.feed.profile_id)} editions={item.editions} magnetEditions={item.magnet_editions} hint={item.edition_id} onDone={reload} />
                     <Button asChild variant="outline" size="sm">
                       <Link to={`/jogos/${item.game_id}`}>Abrir ficha</Link>
                     </Button>
+                    </>
                   ) : (
                     item.parsed && (
                       <Button

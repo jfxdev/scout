@@ -24,14 +24,15 @@ type Source struct {
 }
 
 type Edition struct {
-	ID       int64    `json:"id"`
-	Platform string   `json:"platform"`
-	Version  string   `json:"version"`
-	Size     string   `json:"size"`
-	Magnets  []string `json:"magnets"`
-	Missing  []string `json:"missing"`
-	Sources  []Source `json:"sources"`
-	Links    []Link   `json:"links"`
+	ID          int64    `json:"id"`
+	Platform    string   `json:"platform"`
+	Version     string   `json:"version"`
+	Size        string   `json:"size"`
+	Magnets     []string `json:"magnets"`
+	TorrentURLs []string `json:"torrent_urls"`
+	Missing     []string `json:"missing"`
+	Sources     []Source `json:"sources"`
+	Links       []Link   `json:"links"`
 }
 
 type Game struct {
@@ -52,15 +53,17 @@ type Game struct {
 
 // GameSummary is one card of a profile page.
 type GameSummary struct {
-	ID         int64      `json:"id"`
-	Title      string     `json:"title"`
-	Cover      string     `json:"cover"`
-	Genres     []string   `json:"genres"`
-	Platforms  []string   `json:"platforms"`
-	Editions   int        `json:"editions"`
-	Torrents   int        `json:"torrents"`
-	Incomplete bool       `json:"incomplete"`
-	UpdatedAt  *time.Time `json:"updated_at"`
+	ID        int64    `json:"id"`
+	Title     string   `json:"title"`
+	Cover     string   `json:"cover"`
+	Genres    []string `json:"genres"`
+	Platforms []string `json:"platforms"`
+	Editions  int      `json:"editions"`
+	// MagnetEditions counts editions with a publication magnet or torrent URL.
+	MagnetEditions int        `json:"magnet_editions"`
+	Torrents       int        `json:"torrents"`
+	Incomplete     bool       `json:"incomplete"`
+	UpdatedAt      *time.Time `json:"updated_at"`
 }
 
 type pageRow struct {
@@ -108,7 +111,7 @@ func pages(ctx context.Context, db querier, where string, args ...any) ([]*Game,
 		if !ok {
 			i = len(g.Editions)
 			editions[row.edition] = i
-			g.Editions = append(g.Editions, Edition{ID: row.edition, Magnets: []string{}, Missing: []string{}, Sources: []Source{}, Links: []Link{}})
+			g.Editions = append(g.Editions, Edition{ID: row.edition, Magnets: []string{}, TorrentURLs: []string{}, Missing: []string{}, Sources: []Source{}, Links: []Link{}})
 		}
 		if row.source.ID == 0 {
 			continue
@@ -121,6 +124,11 @@ func pages(ctx context.Context, db querier, where string, args ...any) ([]*Game,
 		for _, m := range p.Magnets {
 			if !slices.Contains(e.Magnets, m) {
 				e.Magnets = append(e.Magnets, m)
+			}
+		}
+		for _, link := range p.TorrentURLs {
+			if !slices.Contains(e.TorrentURLs, link) {
+				e.TorrentURLs = append(e.TorrentURLs, link)
 			}
 		}
 		fill(&g.Cover, p.Cover)
@@ -161,6 +169,18 @@ func pages(ctx context.Context, db querier, where string, args ...any) ([]*Game,
 		}
 	}
 	return games, nil
+}
+
+// magnetEditions counts the editions that offer a magnet from a publication,
+// which the shortcut to add a torrent needs without opening the page.
+func (g *Game) magnetEditions() int {
+	n := 0
+	for _, e := range g.Editions {
+		if len(e.Magnets) > 0 || len(e.TorrentURLs) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func fill(dst *string, v string) {
@@ -205,7 +225,7 @@ func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]
 			continue
 		}
 		out = append(out, GameSummary{ID: g.ID, Title: g.Title, Cover: g.Cover, Genres: g.Genres, Platforms: g.Platforms,
-			Editions: len(g.Editions), Torrents: count[g.ID], Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
+			Editions: len(g.Editions), MagnetEditions: g.magnetEditions(), Torrents: count[g.ID], Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
 	}
 	return out, nil
 }

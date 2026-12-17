@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jfxdev/scout/internal/content"
 	"github.com/jfxdev/scout/internal/gardarr"
 	"github.com/jfxdev/scout/internal/torrentid"
 )
@@ -242,14 +245,15 @@ func (s *Service) Unlink(ctx context.Context, linkID int64) error {
 // AddRequest is an explicit request to add a torrent for an edition.
 type AddRequest struct {
 	// RequestID identifies the operator's intent across retries.
-	RequestID string
-	EditionID int64
-	WorkerID  string
-	Magnet    string
-	FileName  string
-	File      []byte
-	Category  string
-	Tags      []string
+	RequestID  string
+	EditionID  int64
+	WorkerID   string
+	Magnet     string
+	TorrentURL string
+	FileName   string
+	File       []byte
+	Category   string
+	Tags       []string
 }
 
 type Attempt struct {
@@ -318,6 +322,23 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	if r.WorkerID == "" {
 		return a, ValidationError("escolha um worker")
 	}
+	if r.TorrentURL != "" {
+		if r.Magnet != "" || len(r.File) > 0 {
+			return a, ValidationError("informe apenas uma origem")
+		}
+		if err := s.checkSource(ctx, r.EditionID, r.TorrentURL); err != nil {
+			return a, err
+		}
+		data, err := fetchTorrent(ctx, r.TorrentURL)
+		if err != nil {
+			return a, ValidationError("não foi possível ler o arquivo da publicação: " + err.Error())
+		}
+		r.File, r.FileName = data, "publicacao.torrent"
+	} else {
+		if err := s.checkSource(ctx, r.EditionID, r.Magnet); err != nil {
+			return a, err
+		}
+	}
 	var hashes []string
 	var err error
 	switch {
@@ -338,7 +359,6 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 	if err != nil {
 		return a, ValidationError(err.Error())
 	}
-
 	// A request must reach a definite record even if the browser gives up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
@@ -414,6 +434,47 @@ func (s *Service) Add(ctx context.Context, r AddRequest) (Attempt, error) {
 		}
 	}
 	return a, s.finish(ctx, &a, AttemptUnknown, uncertain)
+}
+
+// checkSource only accepts publication links stored for this edition, or a
+// personal file when enabled. An empty link denotes a personal file.
+func (s *Service) checkSource(ctx context.Context, editionID int64, magnet string) error {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT p.config FROM editions e JOIN games g ON g.id = e.game_id
+		JOIN profiles p ON p.id = g.profile_id WHERE e.id = ?`, editionID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var config content.Config
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return fmt.Errorf("profile configuration: %w", err)
+	}
+	if magnet == "" {
+		if !config.Allows(content.SourceFile) {
+			return ValidationError("este perfil não aceita arquivo .torrent pessoal")
+		}
+		return nil
+	}
+	if !config.Allows(content.SourcePublication) {
+		return ValidationError("este perfil não aceita links da publicação")
+	}
+	parsed, err := query(ctx, s.DB, func(r *sql.Rows) (string, error) {
+		var v string
+		return v, r.Scan(&v)
+	}, "SELECT parsed FROM publications WHERE edition_id = ?", editionID)
+	if err != nil {
+		return err
+	}
+	for _, p := range parsed {
+		parsed := unmarshalParsed(p)
+		if slices.Contains(parsed.Magnets, magnet) || slices.Contains(parsed.TorrentURLs, magnet) {
+			return nil
+		}
+	}
+	return ValidationError("o link não está nas publicações desta edição")
 }
 
 // Reconcile checks an uncertain addition again. It never sends anything.

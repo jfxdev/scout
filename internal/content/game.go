@@ -1,6 +1,8 @@
 package content
 
 import (
+	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -127,6 +129,12 @@ func (g Game) Parse(cfg Config, pub Publication) Parsed {
 		p.Images = slices.DeleteFunc(p.Images, func(s string) bool { return s == cover })
 	}
 	for _, link := range doc.links {
+		if address, ok := SafeURL(link, pub.URL); ok && len(p.TorrentURLs) < maxMagnets {
+			u, _ := url.Parse(address)
+			if strings.EqualFold(path.Ext(u.Path), ".torrent") && !slices.Contains(p.TorrentURLs, address) {
+				p.TorrentURLs = append(p.TorrentURLs, address)
+			}
+		}
 		// Only magnets the add endpoint would accept are offered.
 		if len(link) <= 4096 && !slices.Contains(p.Magnets, link) && len(p.Magnets) < maxMagnets {
 			if _, err := torrentid.Magnet(link); err == nil {

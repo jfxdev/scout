@@ -135,3 +135,10 @@ func TestAwkwardMarkup(t *testing.T) {
 		t.Errorf("magnet without info-hash: %v %s", broken.Magnets, broken.Status)
 	}
 }
+
+func TestTorrentLinksExtracted(t *testing.T) {
+	p := (Game{}).Parse(Config{}, Publication{Title: "Teste", URL: "https://example.org/post", HTML: `<a href="/files/game.torrent?x=1">arquivo</a><a href="http://127.0.0.1/private.torrent">local</a><a href="https://u:p@example.org/a.torrent">credencial</a>`})
+	if len(p.TorrentURLs) != 1 || p.TorrentURLs[0] != "https://example.org/files/game.torrent?x=1" {
+		t.Fatalf("urls: %v", p.TorrentURLs)
+	}
+}

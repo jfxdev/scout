@@ -225,6 +225,11 @@ type FeedItem struct {
 	Published *time.Time      `json:"published"`
 	Parsed    *content.Parsed `json:"parsed"`
 	GameID    int64           `json:"game_id"`
+	// EditionID is the edition of the publication. Editions and
+	// MagnetEditions describe its page, as in GameSummary.
+	EditionID      int64 `json:"edition_id"`
+	Editions       int   `json:"editions"`
+	MagnetEditions int   `json:"magnet_editions"`
 	// PublicationID is the stored record matching this item, which may have
 	// been first read from another feed.
 	PublicationID int64 `json:"publication_id"`
@@ -265,24 +270,52 @@ func (s *Service) Items(ctx context.Context, feedID int64, continuation string) 
 		view.Published = fromUnix(unix(item.Published))
 		if out.Feed.ProfileID != 0 {
 			var parsed string
-			var game sql.NullInt64
+			var game, edition sql.NullInt64
 			var publication int64
-			err := s.DB.QueryRowContext(ctx, `SELECT p.id, p.parsed, e.game_id FROM publications p
+			err := s.DB.QueryRowContext(ctx, `SELECT p.id, p.parsed, e.game_id, e.id FROM publications p
 				LEFT JOIN editions e ON e.id = p.edition_id
 				WHERE p.profile_id = ? AND (p.item_id = ? OR (p.url <> '' AND p.url = ? AND p.title = ?))
 				ORDER BY p.item_id = ? DESC LIMIT 1`,
-				out.Feed.ProfileID, item.ID, view.URL, item.Title, item.ID).Scan(&publication, &parsed, &game)
+				out.Feed.ProfileID, item.ID, view.URL, item.Title, item.ID).Scan(&publication, &parsed, &game, &edition)
 			switch {
 			case err == nil:
 				p := unmarshalParsed(parsed)
-				view.Parsed, view.GameID, view.PublicationID = &p, game.Int64, publication
+				view.Parsed, view.GameID, view.EditionID, view.PublicationID = &p, game.Int64, edition.Int64, publication
 			case !errors.Is(err, sql.ErrNoRows):
 				return out, err
 			}
 		}
 		out.Items = append(out.Items, view)
 	}
-	return out, nil
+	return out, s.countEditions(ctx, out.Items)
+}
+
+// countEditions fills what the shortcut to add a torrent needs to know about
+// the page of each item.
+func (s *Service) countEditions(ctx context.Context, items []FeedItem) error {
+	var ids []any
+	for _, item := range items {
+		if item.GameID != 0 {
+			ids = append(ids, item.GameID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	games, err := pages(ctx, s.DB, "g.id IN (?"+strings.Repeat(", ?", len(ids)-1)+")", ids...)
+	if err != nil {
+		return err
+	}
+	byID := map[int64]*Game{}
+	for _, g := range games {
+		byID[g.ID] = g
+	}
+	for i := range items {
+		if g := byID[items[i].GameID]; g != nil {
+			items[i].Editions, items[i].MagnetEditions = len(g.Editions), g.magnetEditions()
+		}
+	}
+	return nil
 }
 
 // SyncResult counts what a processing run did.
