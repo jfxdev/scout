@@ -262,7 +262,9 @@ func (c *Client) Categories(ctx context.Context) ([]string, error) {
 
 // Subscribe adds a feed and returns its id.
 func (c *Client) Subscribe(ctx context.Context, feedURL string) (int64, error) {
-	data, err := c.write(ctx, "reader/api/0/subscription/quickadd?quickadd="+url.QueryEscape(feedURL), url.Values{})
+	// The address goes in the form body: tracker feeds carry credentials in it,
+	// and request lines end up in access logs.
+	data, err := c.write(ctx, "reader/api/0/subscription/quickadd", url.Values{"quickadd": {feedURL}})
 	if err != nil {
 		return 0, err
 	}

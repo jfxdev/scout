@@ -21,6 +21,8 @@ import (
 type issuer struct {
 	url    string
 	claims map[string]any
+	// stallKeys makes the signing key endpoint accept and never answer.
+	stallKeys bool
 }
 
 func newIssuer(t *testing.T) *issuer {
@@ -43,7 +45,11 @@ func newIssuer(t *testing.T) *issuer {
 		reply(w, map[string]any{"issuer": p.url, "authorization_endpoint": p.url + "/authorize",
 			"token_endpoint": p.url + "/token", "jwks_uri": p.url + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	})
-	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
+		if p.stallKeys {
+			<-r.Context().Done()
+			return
+		}
 		reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Algorithm: "RS256", Use: "sig"}}})
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {

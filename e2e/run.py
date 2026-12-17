@@ -209,6 +209,23 @@ def main():
     listed = next(f for f in scout.call("GET", "/api/feeds")["feeds"] if f["id"] == feed)
     check((listed["title"], listed["category"], listed["profile_id"]) == ("Jogos de teste", "Jogos", profile["id"]), listed)
 
+    step("subscribing an address that carries a credential")
+    credential = secrets.token_hex(16)  # invented; the synthetic server ignores it
+    private = f"http://feed.test/outro.xml?passkey={credential}"
+    extra = scout.call("POST", "/api/feeds", {"url": private})["id"]
+    check(any(f["id"] == extra and f["url"] == private for f in scout.call("GET", "/api/feeds")["feeds"]), "address changed")
+    scout.call("POST", "/api/feeds", {"url": private}, want=(422,))
+    scout.call("DELETE", f"/api/feeds/{extra}", want=(204,))
+
+    def api_requests():
+        lines = [line for line in compose("logs", "freshrss").splitlines() if "greader.php" in line]
+        return lines if any("subscription/quickadd" in line for line in lines) else None
+
+    # FreshRSS redacts only some parameter names in its access log.
+    logged = wait("FreshRSS access log", api_requests)
+    check(not any(credential in line for line in logged), "feed address reached a FreshRSS request line")
+    check(credential not in compose("logs", "scout"), "feed address in Scout logs")
+
     step("processing twice: structured pages without duplicates")
     first = wait("publications", lambda: (r := scout.call("POST", f"/api/feeds/{feed}/process"))["read"] == 6 and r)
     again = scout.call("POST", f"/api/feeds/{feed}/process")
@@ -272,8 +289,19 @@ def main():
     check(not overview["available"] and len(overview["links"]) == 3 and links[info_hash]["status"] == "unknown", overview)
     body, kind = multipart(dict(request, request_id=uuid.uuid4().hex))
     scout.call("POST", f"/api/editions/{windows['id']}/torrents", body, content_type=kind, want=(503,))
+    # A stopped qBittorrent can leave its lock behind; the next start then takes
+    # itself for a second instance and exits at once.
+    (STATE / "qbittorrent" / "qBittorrent" / "config" / "lockfile").unlink(missing_ok=True)
     compose("start", "qbittorrent", "gardarr")
-    wait("recovery", lambda: observed()[1][info_hash]["status"] == "observed", 120)
+
+    def recovered():
+        overview, links = observed()
+        # The reason ends up in the timeout message.
+        check(links[info_hash]["status"] == "observed",
+              f"{links[info_hash]['status']}, unavailable {overview['unavailable_workers']}, error {overview['error']!r}")
+        return True
+
+    wait("recovery", recovered, 120)
 
     step("FreshRSS down is reported, pages remain")
     compose("stop", "freshrss")

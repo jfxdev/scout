@@ -39,6 +39,9 @@ const (
 	// providerTimeout bounds every request to the identity provider, including
 	// the signing key fetches that logins share.
 	providerTimeout = 15 * time.Second
+	// passwordSubject identifies sessions opened with the operator password;
+	// federated ones start with "sub:" or "email:".
+	passwordSubject = "operador"
 )
 
 type Session struct {
@@ -165,8 +168,17 @@ func (a *Auth) Session(ctx context.Context, r *http.Request) (Session, error) {
 	if err != nil {
 		return s, err
 	}
-	// Removing an account from the allow list ends its sessions.
-	if a.cfg.AuthMode == config.AuthOIDC && !a.allowedSubject(s.Subject) {
+	// Sessions survive restarts, so each must still fit the mode in force: after
+	// leaving OIDC its sessions end, and so do those of accounts removed from
+	// the allow list.
+	allowed := false
+	switch a.cfg.AuthMode {
+	case config.AuthPassword:
+		allowed = s.Subject == passwordSubject
+	case config.AuthOIDC:
+		allowed = a.allowedSubject(s.Subject)
+	}
+	if !allowed {
 		return Session{}, ErrNoSession
 	}
 	return s, nil
@@ -230,7 +242,7 @@ func (a *Auth) Password(w http.ResponseWriter, r *http.Request, client, password
 	if bcrypt.CompareHashAndPassword([]byte(a.cfg.PasswordHash), []byte(password)) != nil {
 		return Session{}, ErrCredentials
 	}
-	return a.start(w, r, "operador")
+	return a.start(w, r, passwordSubject)
 }
 
 func (a *Auth) oauth(ctx context.Context) (*oauth2.Config, *oidc.Provider, error) {

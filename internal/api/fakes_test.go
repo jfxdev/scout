@@ -113,7 +113,7 @@ func (f *fakeFreshRSS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"tags": tags})
 	case path == "reader/api/0/subscription/quickadd":
-		address := r.URL.Query().Get("quickadd")
+		address := r.PostFormValue("quickadd")
 		if slices.ContainsFunc(f.subs, func(s *fakeSub) bool { return s.url == address }) {
 			json.NewEncoder(w).Encode(map[string]any{"numResults": 0, "error": "Already subscribed! " + address})
 			return
