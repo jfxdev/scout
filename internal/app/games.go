@@ -60,10 +60,12 @@ type GameSummary struct {
 	Platforms []string `json:"platforms"`
 	Editions  int      `json:"editions"`
 	// MagnetEditions counts editions with a publication magnet or torrent URL.
-	MagnetEditions int        `json:"magnet_editions"`
-	Torrents       int        `json:"torrents"`
-	Incomplete     bool       `json:"incomplete"`
-	UpdatedAt      *time.Time `json:"updated_at"`
+	MagnetEditions int `json:"magnet_editions"`
+	Torrents       int `json:"torrents"`
+	// CompletedTorrents counts links confirmed complete at their last observation.
+	CompletedTorrents int        `json:"completed_torrents"`
+	Incomplete        bool       `json:"incomplete"`
+	UpdatedAt         *time.Time `json:"updated_at"`
 }
 
 type pageRow struct {
@@ -214,9 +216,15 @@ func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]
 	if err != nil {
 		return nil, err
 	}
-	count := map[int64]int{}
+	type torrentCounts struct{ linked, completed int }
+	counts := map[int64]torrentCounts{}
 	for _, l := range links {
-		count[l.GameID]++
+		count := counts[l.GameID]
+		count.linked++
+		if l.lastSeenComplete() {
+			count.completed++
+		}
+		counts[l.GameID] = count
 	}
 	out := []GameSummary{}
 	needle := content.Fold(search)
@@ -224,8 +232,10 @@ func (s *Service) Games(ctx context.Context, profileID int64, search string) ([]
 		if needle != "" && !strings.Contains(content.Fold(g.Title), needle) {
 			continue
 		}
+		count := counts[g.ID]
 		out = append(out, GameSummary{ID: g.ID, Title: g.Title, Cover: g.Cover, Genres: g.Genres, Platforms: g.Platforms,
-			Editions: len(g.Editions), MagnetEditions: g.magnetEditions(), Torrents: count[g.ID], Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
+			Editions: len(g.Editions), MagnetEditions: g.magnetEditions(), Torrents: count.linked, CompletedTorrents: count.completed,
+			Incomplete: g.Incomplete, UpdatedAt: g.UpdatedAt})
 	}
 	return out, nil
 }

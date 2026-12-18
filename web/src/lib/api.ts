@@ -65,6 +65,7 @@ export type GameSummary = {
   // Editions with a publication magnet or torrent URL.
   magnet_editions: number
   torrents: number
+  completed_torrents: number
   incomplete: boolean
   updated_at: string | null
 }

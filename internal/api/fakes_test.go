@@ -161,6 +161,7 @@ const (
 
 type fakeTorrent struct {
 	worker, hash, state, category string
+	progress                      float64
 }
 
 type fakeGardarr struct {
@@ -195,7 +196,7 @@ func (g *fakeGardarr) addIn(worker, hash, category string) {
 			return
 		}
 	}
-	g.torrents = append(g.torrents, &fakeTorrent{worker: worker, hash: hash, state: "DOWNLOADING", category: category})
+	g.torrents = append(g.torrents, &fakeTorrent{worker: worker, hash: hash, state: "DOWNLOADING", category: category, progress: 42.5})
 }
 
 func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +226,7 @@ func (g *fakeGardarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, t := range g.torrents {
 			if !g.workerDown[t.worker] {
 				tasks = append(tasks, map[string]any{"worker_id": t.worker, "hash": t.hash, "name": "torrent " + t.hash[:6],
-					"state": t.state, "progress": 42.5, "size": 1000, "category": t.category})
+					"state": t.state, "progress": t.progress, "size": 1000, "category": t.category})
 			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"tasks": tasks, "errors": errs})

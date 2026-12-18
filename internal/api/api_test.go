@@ -592,6 +592,52 @@ func TestLinksSurviveOutagesAndReassign(t *testing.T) {
 	}
 }
 
+func TestGamesSummarizeLastObservedCompletion(t *testing.T) {
+	e := setup(t)
+	_, game := e.seed()
+	e.gardarr.add(workerA, hashA)
+	e.gardarr.add(workerB, hashA)
+	for i, worker := range []string{workerA, workerB} {
+		e.call(204, "POST", "/api/editions/"+id(game.Editions[i].ID)+"/links", map[string]string{"worker_id": worker, "hash": hashA}, nil)
+	}
+	check := func(completed int) {
+		t.Helper()
+		for _, summary := range e.games(1) {
+			if summary.ID == game.ID {
+				if summary.Torrents != 2 || summary.CompletedTorrents != completed {
+					t.Fatalf("wanted 2 links and %d completed, got %+v", completed, summary)
+				}
+				return
+			}
+			if summary.Torrents != 0 || summary.CompletedTorrents != 0 {
+				t.Fatalf("unlinked game counted a torrent: %+v", summary)
+			}
+		}
+		t.Fatal("game absent from summary")
+	}
+	check(0)
+
+	e.gardarr.mu.Lock()
+	e.gardarr.torrents[0].state, e.gardarr.torrents[0].progress = "ERROR", 100
+	e.gardarr.torrents[1].state, e.gardarr.torrents[1].progress = "STALLED_UPLOAD", 100
+	e.gardarr.mu.Unlock()
+	check(0) // The grid does not read Gardarr itself.
+	e.overview()
+	check(1)
+
+	e.gardarr.mu.Lock()
+	e.gardarr.torrents[1].progress = 99.9
+	e.gardarr.mu.Unlock()
+	e.overview()
+	check(0)
+
+	e.gardarr.mu.Lock()
+	e.gardarr.torrents[0].state = "STOPPED_UPLOAD"
+	e.gardarr.mu.Unlock()
+	e.overview()
+	check(1)
+}
+
 func TestAddTorrentKeepsCategorySpelling(t *testing.T) {
 	e := setup(t)
 	_, lanterna := e.seed()
