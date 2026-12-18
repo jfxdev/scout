@@ -56,6 +56,18 @@ type Link struct {
 	Torrent      *gardarr.Torrent `json:"torrent"`
 }
 
+func (l Link) lastSeenComplete() bool {
+	if l.LastSeenAt == nil || l.Progress != 100 {
+		return false
+	}
+	switch l.State {
+	case "UPLOADING", "FORCED_UPLOAD", "STALLED_UPLOAD", "QUEUED_UPLOAD", "PAUSED_UPLOAD", "STOPPED_UPLOAD":
+		return true
+	default:
+		return false
+	}
+}
+
 func links(ctx context.Context, db querier, where string, args ...any) ([]Link, error) {
 	return query(ctx, db, func(r *sql.Rows) (Link, error) {
 		l := Link{Status: LinkUnknown, OtherWorkers: []string{}}
